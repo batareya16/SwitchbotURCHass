@@ -475,6 +475,13 @@ function defaultPositionFunction(profile, index) {
   const positions = profile === "BLIND_TILT" ? [95, 85, 75, 65] : [10, 30, 50, 70];
   return positionFunction(profile, positions[index] ?? 50);
 }
+// The percentage the firmware writes on a tilt blind's A–D key (DSP 0x200279bc): the function
+// minus 1600 or 1700, as the app's own label (2 x the distance from the middle).
+function tiltLabel(fn) {
+  if (fn > 1600 && fn < 1700) return fn - 1600;
+  if (fn > 1700 && fn <= 1799) return fn - 1700;
+  return null;
+}
 function positionFunction(profile, position) {
   if (profile === "BLIND_TILT") {
     if (position === 50) return 1500;
@@ -1121,6 +1128,18 @@ class SwitchBotUrcPanel extends HTMLElement {
     const functionCode = button?.button_glyph ?? button?.button_function;
     if (!Number.isInteger(functionCode) || !Object.hasOwn(NATIVE_GLYPH_LABELS, functionCode)) return "";
     return `/switchbot_urc_static/native-glyphs/keyfun-${functionCode.toString(16).padStart(4, "0")}.png`;
+  }
+
+  // The picture the remote draws on a native A–D key (DSP 0x20023ac0): tilt positions above and
+  // below the middle have their own pictures, a function in the glyph table its picture, and any
+  // other function (a curtain position, for example) the table's first row, a ring.
+  // tilt-up.png / tilt-down.png: V48 RES.bin 0x43815c / 0x437380 (descriptors 0x2005c280 / 0x2005c250).
+  _softkeyGlyphSrc(button) {
+    const fn = button?.button_glyph ?? button?.button_function;
+    if (!Number.isInteger(fn)) return "";
+    if (fn > 1600 && fn < 1700) return "/switchbot_urc_static/native-glyphs/tilt-up.png";
+    if (fn > 1700 && fn <= 1799) return "/switchbot_urc_static/native-glyphs/tilt-down.png";
+    return this._nativeGlyphSrc(button) || "/switchbot_urc_static/native-glyphs/keyfun-0000.png";
   }
 
   _nativeGlyph(button, className = "") {
@@ -1906,14 +1925,19 @@ class SwitchBotUrcPanel extends HTMLElement {
           // An icon chosen in the editor wins over the stock picture of the rebuilt layout.
           const irFunction = Number.isInteger(glyphButton?.button_glyph) ? glyphButton.button_glyph
             : irPreview?.softkeys ? irPreview.softkeys[index] : recordedFunction || disabledFunction;
+          const nativeSoftkey = !isIr && !linked && glyphButton && !glyphButton.layout_empty;
           const glyphSrc = isIr
             ? (irFunction ? this._nativeGlyphSrc({ button_function: irFunction }) : "")
-            : glyphButton?.layout_empty ? "" : this._nativeGlyphSrc(glyphButton);
+            : glyphButton?.layout_empty ? ""
+            : nativeSoftkey ? this._softkeyGlyphSrc(glyphButton) : this._nativeGlyphSrc(glyphButton);
+          // A tilt blind's A–D are labelled with a percentage, as the firmware does (type 0x78).
+          const percent = nativeSoftkey && String(this._physical?.template || "").toUpperCase() === "BLIND_TILT"
+            ? tiltLabel(glyphButton.button_glyph ?? glyphButton.button_function) : null;
           const dim = isIr && disabledFunction && !recordedFunction;
           const x = 52 + index * 52;
           const shape = `<rect x="${x}" y="265" width="44" height="27" rx="5" class="cap"/>
             ${glyphSrc ? `<image href="${glyphSrc}" x="${x + 6}" y="269" width="19" height="19"${dim ? ' opacity="0.5"' : ""}/>` : ""}
-            <text x="${x + (glyphSrc ? 33 : 22)}" y="282" class="cap-t">${tag}</text>`;
+            <text x="${x + (glyphSrc ? 33 : 22)}" y="282" class="cap-t">${percent === null ? tag : `${percent}%`}</text>`;
           // A key that opens a page has no command of its own: that is what the firmware does
           // with it, and it is why it cannot carry a Home Assistant action.
           if (linked) {

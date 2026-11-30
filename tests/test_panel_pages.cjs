@@ -1892,3 +1892,14 @@ test('switching to or from a Thermostat or curtains takes the new type\'s own ke
   instance._physical.pages[0].buttons = trv.main_keys.map((key) => ({index: key.index, transport: 'native', function: key.function}));
   assert.equal(instance._renderStockKeysOffer(), '');
 });
+
+test('A–D draw what the remote draws: tilt pictures with percentages, a ring for unknown functions', () => {
+  const instance = panel();
+  assert.match(instance._softkeyGlyphSrc({button_function: 1610}), /tilt-up\.png$/);
+  assert.match(instance._softkeyGlyphSrc({button_function: 1740}), /tilt-down\.png$/);
+  assert.match(instance._softkeyGlyphSrc({button_function: 1600}), /keyfun-0640\.png$/);
+  assert.match(instance._softkeyGlyphSrc({button_function: 1310}), /keyfun-0000\.png$/);
+  assert.equal(context.tiltLabel(1610), 10);
+  assert.equal(context.tiltLabel(1740), 40);
+  assert.equal(context.tiltLabel(1500), null);
+});

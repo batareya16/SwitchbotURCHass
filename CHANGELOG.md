@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.54.7
+
+- Studio's picture of the remote now draws the A–D keys of a tilt blind as the remote does: the tilt-up or tilt-down picture with the percentage the firmware writes on it (exported from the firmware, which keeps these two pictures outside its icon table). A key whose function has no picture of its own, such as a curtain position, shows the ring the remote shows. Before, these keys showed only their letter.
+- The Bridge add-on is unchanged in this release (0.53.10 is the latest).
+
 ## 0.54.6
 
 - New Bridge remote type **Media box**, with a picture of two stacked boxes. It uses a type the remote's firmware knows but the SwitchBot app never writes (0xFD), the only way to get that picture. It opens the remote's ordinary native screen and starts with ON and OFF; its layout is edited like any other.
