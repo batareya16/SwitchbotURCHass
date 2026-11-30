@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.54.3
+
+- The Thermostat card's Temperature badge sits as a strip across the bottom of the card, so it fits whole and the card keeps the height of the others.
+- The selected key on the remote is now outlined in violet. It was light blue, nearly the blue of **Quick bind**, so a selected key looked bound. The legend lists **Selected**.
+- Fix templates in **Custom actions** and scene actions: `{{ value }}` and every other template reached the action as plain text (a log entry read literally `{{value}}`). Studio checked the actions without first applying Home Assistant's script schema, which is what turns templates into templates; it now validates them the way an automation does.
+- A new Thermostat remote gets a key id from 0x80 up. Earlier versions gave every Bridge tile key id 01, and such an entry can still be on the remote.
+- Pair with **SwitchBot URC Bridge 0.53.9**, which fixes tiles that stopped answering until the add-on restarted, and reads Thermostat presses that it could miss before.
+
 ## 0.54.2
 
 - Fix the **Number** button of a Thermostat remote in Studio: ON, + and − were shown as new buttons with no actions, their actions were saved under the key's own position, which the number never runs, and saving could fail with "Button not found". The three keys now open the one Number binding and save to it.

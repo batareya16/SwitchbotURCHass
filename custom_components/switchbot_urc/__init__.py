@@ -22,9 +22,10 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 import homeassistant.helpers.config_validation as cv
-from homeassistant.helpers.script import Script, async_validate_actions_config
+from homeassistant.helpers.script import Script
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .ha_actions import validate_actions
 from . import commands
 from . import targets
 from .addressing import is_valid as is_bluetooth_address
@@ -345,7 +346,7 @@ def _register_binding_dispatcher(hass: HomeAssistant) -> None:
             )
             return
         try:
-            validated = await async_validate_actions_config(hass, deepcopy(sequence))
+            validated = await validate_actions(hass, sequence)
             action_script = Script(
                 hass,
                 validated,

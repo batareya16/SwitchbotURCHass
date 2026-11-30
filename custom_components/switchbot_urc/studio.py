@@ -14,8 +14,8 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.script import async_validate_actions_config
 
+from .ha_actions import validate_actions
 from . import commands
 from . import device_settings
 from . import number_keys
@@ -51,7 +51,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PANEL_URL = "switchbot-urc"
 STATIC_URL = "/switchbot_urc_static"
-FRONTEND_VERSION = "0.54.2"
+FRONTEND_VERSION = "0.54.3"
 
 
 def _entry(hass: HomeAssistant, entry_id: str) -> ConfigEntry | None:
@@ -634,7 +634,7 @@ async def ws_studio_save_button_action(
             )
             return
         try:
-            await async_validate_actions_config(hass, deepcopy(actions))
+            await validate_actions(hass, actions)
         except Exception as err:  # noqa: BLE001
             connection.send_error(msg["id"], "invalid_actions", str(err))
             return

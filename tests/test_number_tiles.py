@@ -126,3 +126,9 @@ def test_only_the_thermostat_card_is_marked_as_a_number_screen():
     assert marked == {"TRV"}
     assert c.native_profile_metadata("TRV")["number"] is True
     assert c.native_profile_metadata("STRIP")["number"] is False
+
+
+def test_new_key_ids_start_above_the_old_bridge_key_id():
+    nk = load(INTEGRATION / "number_keys.py")
+    assert nk.new_key([])[0] == 0x80
+    assert nk.new_key([{"number_key_id": 0x80, "number_key": "00" * 16}])[0] == 0x81

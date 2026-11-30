@@ -8,8 +8,9 @@ from dataclasses import asdict
 import voluptuous as vol
 from homeassistant.components import bluetooth, websocket_api
 from homeassistant.core import callback
-from homeassistant.helpers.script import Script, async_validate_actions_config
+from homeassistant.helpers.script import Script
 
+from .ha_actions import validate_actions
 from .const import CONF_ADDRESS, DOMAIN
 from .matter_text import COMPANY_ID
 from .scenes import (
@@ -155,7 +156,7 @@ async def ws_save_scene(hass, connection, msg):
                     raise ValueError("Choose a Home Assistant scene or script")
                 actions = deepcopy(msg.get("actions", _binding_actions({"entity_id": entity_id})))
                 if actions:
-                    await async_validate_actions_config(hass, deepcopy(actions))
+                    await validate_actions(hass, actions)
                 scene = Scene(index, msg["name"].strip(), msg["icon"], msg["color"])
                 installed = current.get(index)
                 if scene.icon > 24 and (installed is None or scene.icon != installed.icon):
@@ -272,7 +273,7 @@ async def _run_scene_actions(hass, entry, index):
     actions = _binding_actions(binding)
     if not actions:
         return
-    validated = await async_validate_actions_config(hass, actions)
+    validated = await validate_actions(hass, actions)
     action_script = Script(hass, validated, f"WoRWS scene {index}", DOMAIN,
                            script_mode="parallel", max_runs=10)
     await action_script.async_run({"scene_index": index, "scene_name": binding["scene"]["name"]})

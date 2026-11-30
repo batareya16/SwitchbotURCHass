@@ -1,7 +1,6 @@
 """Config and visual remote-management flows for SwitchBot Universal Remote (WoRWS)."""
 from __future__ import annotations
 
-from copy import deepcopy
 import logging
 import uuid
 from dataclasses import asdict
@@ -23,8 +22,8 @@ from homeassistant.core import callback
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import selector
-from homeassistant.helpers.script import async_validate_actions_config
 
+from .ha_actions import validate_actions
 from . import commands
 from . import device_settings
 from . import install
@@ -813,7 +812,7 @@ class UrcOptionsFlow(OptionsFlow):
                 try:
                     # Validation compiles templates in-place. Validate a copy so HA options
                     # retain only JSON-serializable selector output.
-                    await async_validate_actions_config(self.hass, deepcopy(actions))
+                    await validate_actions(self.hass, actions)
                 except Exception:  # noqa: BLE001
                     errors["base"] = "invalid_actions"
                 else:

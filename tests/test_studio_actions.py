@@ -58,6 +58,8 @@ def _stub_homeassistant():
 
     module("homeassistant.helpers.script", Script=object,
            async_validate_actions_config=_validate_actions)
+    # The script schema compiles templates in the real thing; here the actions pass through.
+    module("homeassistant.helpers.config_validation", SCRIPT_SCHEMA=lambda actions: actions)
     module("homeassistant.helpers.aiohttp_client", async_get_clientsession=lambda *a: None)
     module("homeassistant.helpers.entity_registry", async_get=lambda *a: None)
     module("homeassistant.helpers.device_registry", async_get=lambda *a: None)
@@ -852,3 +854,33 @@ def test_scenes_are_reordered_by_rewriting_the_list_and_their_actions_follow(stu
     # an order that drops or repeats a scene is refused before anything is written
     with pytest.raises(ValueError):
         scenes.reorder_scenes({0: scenes.Scene(**sleep), 3: scenes.Scene(**movie)}, {}, [3, 3])
+
+
+def test_saved_actions_go_through_the_script_schema_so_templates_render(studio):
+    """`async_validate_actions_config` leaves a service call as it is; the schema compiles its
+    templates. Without it `{{ value }}` reached the service as text (seen in the system log)."""
+    import importlib
+    ha_actions = importlib.import_module("switchbot_urc.ha_actions")
+    calls = []
+    cv = ha_actions.cv                     # the module it imported, whichever test stubbed it
+    original_schema, original_validate = cv.SCRIPT_SCHEMA, ha_actions.async_validate_actions_config
+
+    def schema(actions):
+        calls.append("schema")
+        return [{**item, "compiled": True} for item in actions]
+
+    async def validate(_hass, actions):
+        calls.append("validate")
+        assert all(item.get("compiled") for item in actions)
+        return actions
+
+    cv.SCRIPT_SCHEMA = schema
+    ha_actions.async_validate_actions_config = validate
+    try:
+        actions = [{"action": "system_log.write", "data": {"message": "{{ value }}"}}]
+        result = asyncio.run(ha_actions.validate_actions(None, actions))
+    finally:
+        cv.SCRIPT_SCHEMA = original_schema
+        ha_actions.async_validate_actions_config = original_validate
+    assert calls == ["schema", "validate"]
+    assert result[0]["compiled"] and "compiled" not in actions[0]     # the saved copy is untouched

@@ -137,3 +137,45 @@ def test_a_bad_key_is_refused(bridge, tmp_path):
 def test_number_is_offered_as_an_event_type(bridge):
     assert "NUMBER" in bridge.ALL_BUTTON_TYPES
     assert bridge.decode_number(bytes.fromhex("0f780e")) is None
+
+
+def test_a_misidentified_address_still_finds_the_key_by_its_id(bridge, tmp_path):
+    # Hardware: a Thermostat press was logged on another advertising set's address.
+    keys = bridge.CommKeys(tmp_path / "keys.json")
+    keys.set(ADDRESS, 7, KEY.hex())
+    sent, buttons = [], []
+    device = bridge.SwitchBotDevice(sent.append, lambda *a: buttons.append(a),
+                                    address_of=lambda: "DA:71:16:E0:1F:92", keys=keys)
+    device.on_write(bytes.fromhex("570000000f210307"))
+    iv = sent[0][4:20]
+    command = bytes.fromhex("57f004355449540800d2")
+    device.on_write(bytes([0x57, 0x07]) + iv[:2] + bridge.aes_ctr(KEY, iv, command[1:]))
+    assert buttons == [("NUMBER", command.hex(), "35544954", 8)]
+
+
+def test_a_frame_with_the_iv_of_an_earlier_connection_is_read(bridge, tmp_path):
+    # Hardware: the remote sent an encrypted press on a new connection without asking for an IV.
+    keys = bridge.CommKeys(tmp_path / "keys.json")
+    keys.set(ADDRESS, 1, KEY.hex())
+    first_sent = []
+    first = bridge.SwitchBotDevice(first_sent.append, lambda *a: None,
+                                   address_of=lambda: ADDRESS, keys=keys)
+    first.on_write(bytes.fromhex("570000000f210301"))
+    iv = first_sent[0][4:20]
+    sent, buttons = [], []
+    second = bridge.SwitchBotDevice(sent.append, lambda *a: buttons.append(a),
+                                    address_of=lambda: ADDRESS, keys=keys)
+    off = bytes.fromhex("57f003103554495408000500" + "06")
+    second.on_write(bytes([0x57, 0x01]) + iv[:2] + bridge.aes_ctr(KEY, iv, off[1:]))
+    assert sent == [bytes([0x01, 0x01]) + iv[:2]]
+    assert len(buttons) == 1 and buttons[0][0] == "OFF"
+
+
+def test_plain_presses_on_other_addresses_are_untouched_by_the_keys(bridge, tmp_path):
+    keys = bridge.CommKeys(tmp_path / "keys.json")
+    keys.set(ADDRESS, 1, KEY.hex())
+    sent, buttons = [], []
+    device = bridge.SwitchBotDevice(sent.append, lambda *a: buttons.append(a),
+                                    address_of=lambda: "8A:88:1B:E0:1F:91", keys=keys)
+    device.on_write(bytes.fromhex("57f003fe355449540400000141"))
+    assert sent == [b"\x01"] and len(buttons) == 1 and buttons[0][0] == "WHITE"

@@ -2029,7 +2029,7 @@ class SwitchBotUrcPanel extends HTMLElement {
               <section class="remote-stage" ${this._saving ? "inert" : ""}>
                 ${this._renderScreenOrderBar()}
                 <div class="device-wrap">${this._renderFace(page)}</div>
-                <div class="legend"><span><i class="preset"></i>Quick bind</span><span><i class="custom"></i>Custom</span><span><i class="disabled"></i>Disabled</span>${this._physical ? '<span><i class="unsaved"></i>Unsaved change</span>' : ""}</div>
+                <div class="legend"><span><i class="preset"></i>Quick bind</span><span><i class="custom"></i>Custom</span><span><i class="disabled"></i>Disabled</span><span><i class="selected"></i>Selected</span>${this._physical ? '<span><i class="unsaved"></i>Unsaved change</span>' : ""}</div>
               </section>
               <aside class="editor appearance-editor">
                 <div ${this._saving ? "inert" : ""}>${!remote.layout_editable
@@ -5148,7 +5148,7 @@ class SwitchBotUrcPanel extends HTMLElement {
       .add-native-artwork{display:flex;align-items:center;gap:14px;padding:12px;border:1px solid var(--divider-color,#e2e5e8);border-radius:8px;background:var(--secondary-background-color,#f5f6f8)}.add-native-artwork p{line-height:1.5}.add-native-artwork .artwork-preview{width:86px;height:86px}.add-native-artwork .artwork-preview img{max-width:82px;max-height:82px}.ic-fallback{display:grid;place-items:center;flex:none;width:18px;height:18px;color:var(--secondary-text-color,#68727d)}
       .appearance-grid{display:grid;gap:12px}.appearance-part{display:flex;align-items:center;gap:16px;min-width:0;padding:14px;border:1px solid var(--divider-color,#e2e5e8);border-radius:16px;background:var(--secondary-background-color,#f5f6f8)}.appearance-part-body{flex:1;min-width:0}.appearance-part-body label{display:grid;gap:3px;font-size:12px;font-weight:700}.appearance-part-body select{margin-top:3px}.appearance-part-body p{margin:6px 0 0}.artwork-preview,.app-icon-preview{display:grid;place-items:center;flex:none;width:100px;height:100px;border-radius:14px;background:#171d24;color:#fff}.artwork-preview img{display:block;max-width:96px;max-height:96px;object-fit:contain}.app-icon-preview .ic-img{width:74px;height:74px;object-fit:contain}.appearance-profile-save{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}.appearance-draft{font-size:11px;font-weight:700;color:var(--primary-color,#03a9f4)}
       .native-type-panel{display:grid;gap:10px;min-width:0}.native-type-heading{display:grid;gap:3px}.native-type-heading b{font-size:15px}.native-type-heading span{font-size:12px;color:var(--secondary-text-color,#68727d)}.native-type-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px}
-      .native-type-choice{display:grid;place-items:center;min-width:0;min-height:72px;padding:6px;border:1px solid var(--divider-color,#d9dee3);border-radius:8px;background:var(--card-background-color,#fff);cursor:pointer}.native-type-choice:hover{border-color:var(--primary-color,#03a9f4)}.native-type-choice.selected{border-color:var(--primary-color,#03a9f4);box-shadow:inset 0 0 0 1px var(--primary-color,#03a9f4);background:color-mix(in srgb,var(--primary-color,#03a9f4) 8%,var(--card-background-color,#fff))}.native-type-choice:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:2px}.native-type-art{display:grid;place-items:center;width:56px;height:56px;border-radius:6px;background:#171d24;color:#fff}.native-type-choice{gap:4px}.native-type-choice small.number{font-size:11px;border-radius:999px;padding:1px 7px;white-space:nowrap;background:color-mix(in srgb,#e08a00 18%,transparent);color:#b86f00}.native-type-art img{max-width:54px;max-height:54px;object-fit:contain}.add-native-type-panel{margin:14px 0}
+      .native-type-choice{display:grid;place-items:center;min-width:0;min-height:72px;padding:6px;border:1px solid var(--divider-color,#d9dee3);border-radius:8px;background:var(--card-background-color,#fff);cursor:pointer}.native-type-choice:hover{border-color:var(--primary-color,#03a9f4)}.native-type-choice.selected{border-color:var(--primary-color,#03a9f4);box-shadow:inset 0 0 0 1px var(--primary-color,#03a9f4);background:color-mix(in srgb,var(--primary-color,#03a9f4) 8%,var(--card-background-color,#fff))}.native-type-choice:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:2px}.native-type-art{display:grid;place-items:center;width:56px;height:56px;border-radius:6px;background:#171d24;color:#fff}.native-type-choice{position:relative}.native-type-choice small.number{position:absolute;left:4px;right:4px;bottom:4px;font-size:9px;line-height:13px;font-weight:700;letter-spacing:-.01em;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:6px;background:#f0a030;color:#1b1b1b;box-shadow:0 1px 3px #0005}.native-type-art img{max-width:54px;max-height:54px;object-fit:contain}.add-native-type-panel{margin:14px 0}
       .ir-type-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;margin:8px 0}
       .ir-type-choice{display:grid;justify-items:center;gap:4px;min-width:0;padding:8px 6px;border:1px solid var(--divider-color,#d9dee3);border-radius:8px;background:var(--card-background-color,#fff);color:inherit;font:inherit;cursor:pointer;text-align:center}
       .ir-type-choice:hover{border-color:var(--primary-color,#03a9f4)}.ir-type-choice:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:2px}
@@ -5281,7 +5281,7 @@ class SwitchBotUrcPanel extends HTMLElement {
       .scr-pad-key:focus-visible{outline:2px solid #03a9f4;outline-offset:-2px}
       .remote-button.unsaved{border-style:dashed}
       .remote-button.none i{display:none}
-      .legend i.unsaved{width:12px;border:1px dashed currentColor;border-radius:3px}
+      .legend i.unsaved{width:12px;border:1px dashed currentColor;border-radius:3px}.legend i.selected{background:transparent;box-shadow:inset 0 0 0 2px #8b5cf6}
       .scr-scroll .ic-img{width:18px;height:18px;flex:none;object-fit:contain}
       .scr-row>.ic-btn{flex:0 0 26px;width:26px;height:26px;padding:0;justify-content:center;
         margin-right:4px;border:0;border-radius:5px;
@@ -5311,7 +5311,7 @@ class SwitchBotUrcPanel extends HTMLElement {
       .device .k.preset .cap{stroke:#3c8cff;stroke-width:2;fill:#f0f6ff}
       .device .k.custom .cap{stroke:#25bd76;stroke-width:2;fill:#eefaf3}
       .device .k.disabled .cap{stroke:#ee5b66;stroke-width:2;fill:#fff2f3}
-      .device .k.selected .cap{stroke:#03a9f4;stroke-width:3;fill:#e6f5fe}
+      .device .k.selected .cap{stroke:#8b5cf6;stroke-width:3.5;fill:#f3efff}
       .device .k.pressed .cap{animation:keypress .85s ease}
       .device .screen-softkeys .k .cap{fill:#18191b;stroke:#ffffff38;stroke-dasharray:none}
       .device .screen-softkeys .cap-t{fill:#ddd;font-size:9px}
@@ -5319,7 +5319,7 @@ class SwitchBotUrcPanel extends HTMLElement {
       .device .screen-softkeys .k.preset .cap{stroke:#3c8cff}
       .device .screen-softkeys .k.disabled .cap{stroke:#ee5b66}
       .device .screen-softkeys .k:hover .cap,.device .screen-softkeys .k:focus-visible .cap,
-      .device .screen-softkeys .k.selected .cap,.device .screen-softkeys .k.current-page .cap{stroke:#8bd4ff}
+      .device .screen-softkeys .k.selected .cap,.device .screen-softkeys .k.current-page .cap{stroke:#b79cff}
       .device .k.unsaved .cap{stroke-dasharray:3 2}
       @keyframes keypress{0%,100%{fill:#f7f7f9}20%{fill:#c9f6dc}}
       .stage-actions{width:100%;justify-content:flex-start}.page-move{display:flex;align-items:center;gap:7px;margin-left:auto;color:var(--secondary-text-color,#68727d);font-size:12px;font-weight:700}.page-move select{width:auto;min-width:125px;height:36px;margin:0;border-radius:7px}.page-capacity{margin-left:auto}

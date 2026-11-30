@@ -52,7 +52,9 @@ def key_of(remote: dict[str, Any] | None) -> tuple[int, bytes] | None:
 def new_key(remotes: list[dict[str, Any]]) -> tuple[int, bytes]:
     """A random key with a key id no other tile of this remote uses."""
     used = {key[0] for key in map(key_of, remotes) if key}
-    key_id = next((value for value in range(1, 0xFF)
+    # From 0x80 up first: earlier versions gave every Bridge tile key id 01, and those entries
+    # can still be on the remote, where the key id is how a key is paired with its address.
+    key_id = next((value for value in [*range(0x80, 0xFF), *range(1, 0x80)]
                    if value not in used and value not in _RESERVED_KEY_IDS), None)
     if key_id is None:
         raise ValueError("No free key id is left for another Thermostat remote.")

@@ -375,3 +375,55 @@ class TestAddressFormatting:
     def test_round_trips_through_the_wire_order(self):
         formatted = hci.format_address("da7116e01f92")
         assert hci.address_bytes(formatted) == bytes.fromhex("921FE01671DA")
+
+
+class TestRearmAfterRefusal:
+    """Hardware (2026-11-30): a link closed while a management connection was opening; re-arming
+    was refused with 0x09 and the set stayed off, so its tile was dead until a restart."""
+
+    def _server(self, refusals):
+        server = object.__new__(hci.MultiAddressServer)
+        server._enable_frame = b"\x01\x01\x00\x00\x00\x00"
+        server._rearm_due = None
+        server._central_client = None
+        server._central_link = None
+        server._io_lock = threading.RLock()
+        sent = []
+
+        class Channel:
+            def command(self, opcode, payload=b"", timeout=None):
+                sent.append(opcode)
+                if refusals:
+                    refusals.pop()
+                    raise hci.HciCommandError(opcode, 0x09)
+                return b""
+
+        server.channel = Channel()
+        return server, sent
+
+    def test_a_refused_rearm_is_retried_after_the_management_session(self):
+        server, sent = self._server([True])
+        server._central_client = object()          # management connection opening
+        server._rearm()
+        assert server._rearm_due is not None
+        server._retry_rearm()                      # still busy: nothing sent
+        assert len(sent) == 1
+        server._central_client = None
+        server._rearm_after_management()
+        assert len(sent) == 2 and server._rearm_due is None
+
+    def test_the_serve_loop_retries_when_the_time_comes(self, monkeypatch):
+        server, sent = self._server([True])
+        server._rearm()
+        now = [hci.time.monotonic()]
+        monkeypatch.setattr(hci.time, "monotonic", lambda: now[0])
+        server._retry_rearm()
+        assert len(sent) == 1                      # too early
+        now[0] += hci.REARM_RETRY_SECONDS + 0.1
+        server._retry_rearm()
+        assert len(sent) == 2 and server._rearm_due is None
+
+    def test_a_successful_rearm_needs_no_retry(self):
+        server, sent = self._server([])
+        server._rearm()
+        assert server._rearm_due is None and len(sent) == 1
