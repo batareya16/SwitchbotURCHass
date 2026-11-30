@@ -254,3 +254,22 @@ def test_candle_and_plain_bot_are_not_offered_but_installed_tiles_keep_their_typ
         assert physical.native_appearance(remote)["native_type"] == name
         draft = physical.draft_for(remote)
         assert physical.validate(remote, draft)["native_type"] == name
+
+
+def test_media_box_is_the_firmware_only_type_with_its_own_picture():
+    # V48: router 0x2002535c sends 0xFD to the generic native screen; DEVICE_ARTWORK 0xFD -> 0x1C,
+    # used by no other type and by no icon.
+    assert c.NATIVE_DEVTYPE["MEDIA_BOX"] == 0xFD
+    item = next(i for i in c.native_type_picker_options() if i["value"] == "MEDIA_BOX")
+    assert item["artwork_id"] == 0x1C and item["title"] == "Media box"
+    assert [t for t, art in c.DEVICE_ARTWORK.items() if art == 0x1C] == [0xFD]
+    assert 0x1C not in c.NATIVE_ICON_ARTWORK.values()
+    page, = c.build_native_pages(device_type_name="MEDIA_BOX", remote_index=3, name="Box",
+                                 device_id=ADDRESS, event_remote_id=REMOTE_ID)
+    assert page[8] == 0xFD
+
+
+def test_curtain_family_cards_say_they_take_positions():
+    marked = {item["value"] for item in c.native_type_picker_options() if item.get("positions")}
+    assert marked == {"CURTAIN", "ROLLER_SHADE", "BLIND_TILT",
+                      "CURTAIN_GROUP", "CURTAIN_LEFT", "CURTAIN_RIGHT"}

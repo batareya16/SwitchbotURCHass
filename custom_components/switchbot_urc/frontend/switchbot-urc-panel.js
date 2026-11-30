@@ -470,6 +470,11 @@ function positionValue(fn) {
   if (fn >= 1700 && fn < 1800 && (fn - 1700) % 2 === 0) return (fn - 1700) / 2;
   return null;
 }
+// The positions Studio gives a new A–D key of these remotes (its stock layout).
+function defaultPositionFunction(profile, index) {
+  const positions = profile === "BLIND_TILT" ? [95, 85, 75, 65] : [10, 30, 50, 70];
+  return positionFunction(profile, positions[index] ?? 50);
+}
 function positionFunction(profile, position) {
   if (profile === "BLIND_TILT") {
     if (position === 50) return 1500;
@@ -1259,13 +1264,15 @@ class SwitchBotUrcPanel extends HTMLElement {
       const active = item.value === selected || item.equivalent_types?.includes(selected);
       // The number screen (Thermostat): ON, + and − send the number shown to Home Assistant.
       const title = item.number
-        ? `${name} · number screen: ON, + and − send the number (temperature) to Home Assistant` : name;
+        ? `${name} · number screen: ON, + and − send the number (temperature) to Home Assistant`
+        : item.positions ? `${name} · A–D move to a position you choose; a press sends it to Home Assistant` : name;
+      const badge = item.number ? "Temperature" : item.positions ? "Positions" : "";
       return `<button class="native-type-choice${active ? " selected" : ""}"
         type="button" data-${dataAttribute}="${escapeHtml(item.value)}"
         aria-label="${name}" title="${title}" aria-pressed="${!!active}">
         <span class="native-type-art" aria-hidden="true">${artwork
           ? `<img src="${artwork}" alt="">` : "—"}</span>
-        ${item.number ? '<small class="number">Temperature</small>' : ""}
+        ${badge ? `<small class="number">${badge}</small>` : ""}
         <span class="native-type-name">${name}</span>
       </button>`;
     }).join("")}</div>`;
@@ -1775,6 +1782,7 @@ class SwitchBotUrcPanel extends HTMLElement {
         ${native ? `<section class="native-type-panel"><div class="native-type-heading"><b>Type</b>
           <span>Choose the built-in screen and button layout.</span></div>
           ${this._nativeTypeChoices(this._nativeProfiles, this._physical.native_type || this._physical.template, "native-profile")}
+          ${this._renderStockKeysOffer()}
         </section>` : isMatter ? `<div class="appearance-part">
           <div class="artwork-preview"><img src="${matterArt}" alt="Firmware illustration for a text remote"></div>
           <div class="appearance-part-body"><b>Text remote</b>
@@ -3722,10 +3730,15 @@ class SwitchBotUrcPanel extends HTMLElement {
       const stockFunction = button.default_function ?? 115;
       const commandFunction = kindNow === "ir" && !button.button_page && button.button_index < 4
         && MENU_SHORTCUT_ICONS.has(stockFunction) ? 115 : stockFunction;
+      const template = String(this._physical.template || "").toUpperCase();
+      // On curtains, roller shades and tilt blinds an A–D key on Main is a position key.
+      const positionKey = kindNow === "native" && !button.button_page && button.button_index < 4
+        && POSITION_PROFILES.has(template);
       target.buttons.push({
         index: button.button_index,
         transport: kindNow === "native" ? "native" : kindNow === "hid" ? "hid" : "ir",
-        function: kindNow === "native" ? NATIVE_CUSTOM_FUNCTION : commandFunction,
+        function: positionKey ? defaultPositionFunction(template, button.button_index)
+          : kindNow === "native" ? NATIVE_CUSTOM_FUNCTION : commandFunction,
         code_hex: "",
       });
       this._selectButton(this._button());
@@ -3733,6 +3746,12 @@ class SwitchBotUrcPanel extends HTMLElement {
 
     if (!found) return;
     const { page, key } = found;
+
+    root.getElementById("makePositionKey")?.addEventListener("click", () => {
+      key.function = defaultPositionFunction(String(this._physical.template || "").toUpperCase(), key.index);
+      delete key.glyph;
+      this._render();
+    });
 
     root.getElementById("addCommandToIconKey")?.addEventListener("click", () => {
       // The icon stays: from here it is the picture of a key that also sends a code.
@@ -3951,18 +3970,18 @@ class SwitchBotUrcPanel extends HTMLElement {
       (next.disabled ? picker.querySelector("summary") : next).focus({ preventScroll: true });
     }));
     root.querySelectorAll("[data-native-profile]").forEach((button) => button.addEventListener("click", () => {
-      const selected = this._nativeProfiles.find((item) => item.value === button.dataset.nativeProfile);
-      // A card can stand for several devices set up alike (Outlet and Japan outlet): the remote's
-      // own type is kept when its card is clicked again, so its device-type byte never changes.
-      const current = this._physical.native_type || this._physical.template;
-      if (selected && (selected.value === current || selected.equivalent_types?.includes(current))) return;
-      this._physical.native_type = button.dataset.nativeProfile;
-      this._physical.template = selected?.profile || button.dataset.nativeProfile;
-      this._physical.control_mode = selected?.control_mode ?? 0;
-      this._physical.icon_code = selected?.icon_code ?? 1;
-      this._physicalStatus = "";
-      this._render();
+      if (this._changeNativeType(button.dataset.nativeProfile)) this._render();
     }));
+    root.getElementById("useStockKeys")?.addEventListener("click", () => {
+      const type = this._physical.native_type || this._physical.template;
+      const profile = this._nativeProfiles.find((item) => item.value === type || item.equivalent_types?.includes(type));
+      if (!profile) return;
+      this._physical.pages = [{index: 0, buttons: (profile.main_keys || [])
+        .filter((key) => key.actionable)
+        .map((key) => ({index: key.index, transport: "native", function: key.function}))}];
+      if (profile.number) this._physical.number_range ||= {min: 5, max: 35, step: 1};
+      this._render();
+    });
     root.querySelectorAll("[data-move-main]").forEach((select) => {
       select.addEventListener("change", () => {
         if (!select.value) return;
@@ -3986,6 +4005,52 @@ class SwitchBotUrcPanel extends HTMLElement {
       this._physicalStatus = "";
       this._render();
     });
+  }
+
+  // A Thermostat or a curtain-type remote whose Main keys do not carry what the type needs (for
+  // example one switched over before Studio replaced the keys): offer the type's own keys.
+  _renderStockKeysOffer() {
+    const type = this._physical?.native_type || this._physical?.template;
+    const profile = this._nativeProfiles?.find((item) => item.value === type || item.equivalent_types?.includes(type));
+    if (!profile || !(profile.number || profile.positions)) return "";
+    const main = this._physical.pages?.find((page) => page.index === 0)?.buttons || [];
+    const functions = new Set(main.map((key) => key.function));
+    const fits = profile.number ? functions.has(60) && functions.has(61)
+      : main.some((key) => key.index < 4 && positionValue(key.function) !== null) || !main.some((key) => key.index < 4);
+    if (fits) return "";
+    return `<div class="explanation number-hint" role="status"><b>These keys are not the ${escapeHtml(profile.title)}'s.</b>
+      <span>${profile.number ? "Without its + and − keys the remote sends no number."
+        : "Its A–D keys send no position."}
+      <button class="link-button" type="button" id="useStockKeys">Use the ${escapeHtml(profile.title)} keys</button></span></div>`;
+  }
+
+  // A Type card was chosen in the layout editor.
+  _changeNativeType(value) {
+    const selected = this._nativeProfiles.find((item) => item.value === value);
+    // A card can stand for several devices set up alike (Outlet and Japan outlet): the remote's
+    // own type is kept when its card is clicked again, so its device-type byte never changes.
+    const current = this._physical.native_type || this._physical.template;
+    if (selected && (selected.value === current || selected.equivalent_types?.includes(current))) return false;
+    const previous = this._nativeProfiles.find((item) => item.value === current
+      || item.equivalent_types?.includes(current)) || this._nativeProfile(this._physical.template);
+    const keysByType = (item) => Boolean(item && (item.number || item.positions));
+    if (selected && (keysByType(selected) || keysByType(previous))
+        && (selected.profile || selected.value) !== (previous?.profile || previous?.value)) {
+      // On a Thermostat the keys carry its number and on curtains and blinds A–D carry
+      // positions: what a key does depends on the type, so the Main page becomes the new
+      // type's own keys instead of keeping keys that mean something else on it.
+      this._physical.pages = [{index: 0, buttons: (selected.main_keys || [])
+        .filter((key) => key.actionable)
+        .map((key) => ({index: key.index, transport: "native", function: key.function}))}];
+      if (selected.number) this._physical.number_range = {min: 5, max: 35, step: 1};
+      else delete this._physical.number_range;
+    }
+    this._physical.native_type = value;
+    this._physical.template = selected?.profile || value;
+    this._physical.control_mode = selected?.control_mode ?? 0;
+    this._physical.icon_code = selected?.icon_code ?? 1;
+    this._physicalStatus = "";
+    return true;
   }
 
   _draftKey(button) {
@@ -4190,7 +4255,10 @@ class SwitchBotUrcPanel extends HTMLElement {
           Object.keys(NATIVE_GLYPH_LABELS).map(Number).filter((code) => !MENU_SHORTCUT_ICONS.has(code))) : "";
       const template = String(this._physical.template || "").toUpperCase();
       const position = POSITION_PROFILES.has(template) ? positionValue(key.function) : null;
-      const positionField = position === null ? "" : `<div class="action-box key-editor position-key">
+      const canBePosition = position === null && POSITION_PROFILES.has(template) && !page.index && key.index < 4;
+      const positionField = canBePosition ? `<div class="key-actions">
+        <button class="secondary compact" id="makePositionKey">Make it a position key</button></div>`
+        : position === null ? "" : `<div class="action-box key-editor position-key">
         <label>Moves to position<span class="position-input"><input type="number" min="0" max="100" step="1"
           data-position-key value="${position}" inputmode="numeric">%</span></label>
         <p class="small">${template === "BLIND_TILT"
@@ -4347,9 +4415,7 @@ class SwitchBotUrcPanel extends HTMLElement {
         <b>No Home Assistant mapping for this remote.</b><span>${escapeHtml(remote.reachability.text)}
         A mapping saved here would never run, so it is not offered — what the key is on the
         remote is set above.</span></div>` : `
-      ${button.button_id !== "number" && this._physical?.kind === "native"
-        && POSITION_PROFILES.has(String(this._physical.template || "").toUpperCase())
-        && positionValue(button.button_function) !== null ? `<div class="explanation number-hint"><b>This key moves to position ${positionValue(button.button_function)}.</b><span>Its actions get that number as <code>{{ value }}</code>, as SwitchBot counts it${String(this._physical.template).toUpperCase() === "BLIND_TILT" ? " (tilt: 50 open)" : " (0 open, 100 closed)"}. For a Home Assistant cover, which counts 100 as open: <b>Cover: Set position</b> with position <code>{{ 100 - value }}</code>.</span></div>` : ""}
+      ${this._renderPositionHint(button)}
       ${button.button_id === "number" ? `<div class="explanation number-hint"><b>ON, + and − send the number on the screen.</b><span>All three run the same actions, under Custom actions, with that number as <code>{{ value }}</code>, for example 21.0. For a thermostat: <b>Climate: Set target temperature</b> with temperature <code>{{ value }}</code>.</span></div>${this._renderNumberRange()}` : ""}
       <div class="mode-tabs">
         <button data-mode="preset" class="${this._mode === "preset" ? "selected" : ""}">Quick bind</button>
@@ -4786,6 +4852,27 @@ class SwitchBotUrcPanel extends HTMLElement {
   // editor with a Visual and a YAML view of the same actions.
   // The Thermostat's number screen: its range and step live in the keys' metadata on the remote,
   // so they are part of the layout and Save writes them.
+  // Curtains, roller shades and tilt blinds: A–D on Main move to a position, as in the app.
+  _renderPositionHint(button) {
+    const template = String(this._physical?.template || "").toUpperCase();
+    if (this._physical?.kind !== "native" || !POSITION_PROFILES.has(template)
+        || button.button_page !== 0 || button.button_index > 3) return "";
+    const tilt = template === "BLIND_TILT";
+    const count = tilt ? "tilt: 50 open, 0 and 100 closed" : "0 open, 100 closed";
+    const key = this._draftKey(button)?.key;
+    const position = key ? positionValue(key.function) : null;
+    if (position === null) {
+      return `<div class="explanation number-hint"><b>A–D can move to a position.</b><span>${key
+        ? "Choose <b>Make it a position key</b>" : "Choose <b>Assign an action</b>"}, then set
+        <b>Moves to position</b> (0–100, as SwitchBot counts it: ${count}) and save. A press runs
+        this key's actions with that position as <code>{{ value }}</code>.</span></div>`;
+    }
+    return `<div class="explanation number-hint"><b>This key moves to position ${position}.</b><span>Change it in
+      <b>Moves to position</b> below (0–100, as SwitchBot counts it: ${count}). A press runs the actions under
+      Custom actions with that position as <code>{{ value }}</code>. For a Home Assistant cover, which counts
+      100 as open: <b>Cover: Set position</b> with position <code>{{ 100 - value }}</code>.</span></div>`;
+  }
+
   _renderNumberRange() {
     const range = this._physical?.number_range;
     if (!range) return "";

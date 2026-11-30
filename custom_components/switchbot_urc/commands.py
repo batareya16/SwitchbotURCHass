@@ -283,6 +283,10 @@ NATIVE_DEVTYPE = {
     # GARAGE_DOOR: the app writes [60] (0x3C), whose V48 artwork is the switch; 0x3E opens the
     # same window (dev_BOT) with the firmware's garage picture (DEVICE_ARTWORK 0x2E).
     "PLUG_EU": 0x3F, "GARAGE_DOOR": 0x3E, "TRV": 0xF4,
+    # 0xFD: a type only the firmware knows (the app never writes it). The V48 router opens the
+    # generic native screen for it and DEVICE_ARTWORK gives it its own picture, 0x1C (two stacked
+    # boxes), which no other type or icon shows.
+    "MEDIA_BOX": 0xFD,
 }
 
 
@@ -449,7 +453,7 @@ NATIVE_DEVICE_TITLES = {
     "AIR_PURIFIER_US": "Air purifier US", "AIR_PURIFIER_JP": "Air purifier Japan",
     "AIR_PURIFIER_US_PRO": "Air purifier US Pro", "AIR_PURIFIER_JP_PRO": "Air purifier Japan Pro",
     "HUMIDIFIER_2": "Humidifier 2", "LOCK_LITE": "Lock Lite", "LOCK_PRO": "Lock Pro",
-    "SWITCH_1PM": "Switch 1PM", "SWITCH_1PLUS": "Switch 1 Plus", "PLUG_EU": "Unknown",  # the app's EU plug code 0x3F: V48 has no picture for it
+    "SWITCH_1PM": "Switch 1PM", "SWITCH_1PLUS": "Switch 1 Plus", "PLUG_EU": "Unknown", "MEDIA_BOX": "Media box",  # the app's EU plug code 0x3F: V48 has no picture for it
     "VACUUM_S1_MINI": "Vacuum S1 Mini", "VACUUM_S1_MINI_PRO": "Vacuum S1 Mini Pro",
     "VACUUM_K20": "Vacuum K20", "VACUUM_K20_PRO": "Vacuum K20 Pro",
 }
@@ -503,6 +507,8 @@ NATIVE_PROFILE_ALIASES = {
         "LOCK_2", "LOCK_ULTRA_2", "VISION_DEADBOLT", "VISION_DEADBOLT_PRO")},
     **{name: "SWITCH" for name in ("SWITCH", "SWITCH_1PM", "SWITCH_1PLUS", "PLUG_EU")},
     "GARAGE_DOOR": "GARAGE_DOOR", "TRV": "TRV",
+    # Starts with ON/OFF like a switch; its layout is edited like any other.
+    "MEDIA_BOX": "SWITCH",
 }
 
 NATIVE_DEVICE_TYPES = tuple(NATIVE_PROFILE_ALIASES)
@@ -552,7 +558,8 @@ def native_type_metadata(type_name: str) -> dict:
         return {"value": name, "profile": profile_name, "title": title,
                 "device_type": device_name, "control_mode": mode,
                 "icon_name": "device", "icon_code": 0,
-                "artwork_id": native_artwork_id(NATIVE_DEVTYPE[device_name], 0, mode)}
+                "artwork_id": native_artwork_id(NATIVE_DEVTYPE[device_name], 0, mode),
+                "positions": profile_name in POSITION_PROFILES}
     profile_name = NATIVE_PROFILE_ALIASES.get(name)
     if not profile_name:
         raise ValueError(f"Unsupported native remote type: {type_name}")
@@ -565,7 +572,9 @@ def native_type_metadata(type_name: str) -> dict:
             "icon_name": icon_name, "icon_code": icon_code,
             "artwork_id": native_artwork_id(NATIVE_DEVTYPE[name], icon_code, control_mode),
             # Its screen is the number page (Thermostat): ON, + and - send a number to HA.
-            "number": bool(NATIVE_PROFILE_LAYOUTS[profile_name].get("number"))}
+            "number": bool(NATIVE_PROFILE_LAYOUTS[profile_name].get("number")),
+            # Its A–D keys move to a position (curtains, roller shades, tilt blinds).
+            "positions": profile_name in POSITION_PROFILES}
 
 
 def native_type_options() -> list[dict]:
@@ -769,6 +778,7 @@ def custom_action_label(name: str) -> str:
 # Tilt blinds: 1500 is 50 (slats open), 1600 + 2 * (100 - position) above it, 1700 + 2 * position
 # below it (0 and 100 are closed down and up).
 CURTAIN_POSITION_BASE = 1300
+POSITION_PROFILES = frozenset({"CURTAIN", "ROLLER_SHADE", "BLIND_TILT"})
 TILT_OPEN, TILT_UP_BASE, TILT_DOWN_BASE = 1500, 1600, 1700
 
 

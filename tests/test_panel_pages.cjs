@@ -1824,3 +1824,71 @@ test('a curtain A–D key is set by its position and explains {{ value }}', () =
   assert.equal(context.positionFunction('CURTAIN', 45), 1345);
   assert.equal(context.positionFunction('BLIND_TILT', 75), 1650);
 });
+
+test('a new or converted A–D key of a curtain is a position key with the stock positions', () => {
+  assert.deepEqual([0, 1, 2, 3].map((index) => context.defaultPositionFunction('CURTAIN', index)),
+    [1310, 1330, 1350, 1370]);
+  assert.deepEqual([0, 1, 2, 3].map((index) => context.defaultPositionFunction('BLIND_TILT', index)),
+    [1610, 1630, 1650, 1670]);
+  const instance = panel();
+  const key = {index: 0, transport: 'native', function: 0x7d3};
+  instance._physical = {kind: 'native', template: 'ROLLER_SHADE', pages: [{index: 0, buttons: [key]}]};
+  instance._layoutProfile = () => ({main_positions: [0, 1, 2, 3], main_keys: []});
+  instance._renderGlyphPicker = () => '';
+  instance._pageControl = () => '';
+  instance._draftKey = () => ({page: instance._physical.pages[0], key});
+  const html = instance._renderKeyEditor({button_id: 'p0_k0', button_page: 0, button_index: 0, button_function: 0x7d3});
+  assert.match(html, /id="makePositionKey"/);
+});
+
+test('an empty curtain A–D key explains how to add a position', () => {
+  const instance = panel();
+  instance._physical = {kind: 'native', template: 'CURTAIN', pages: [{index: 0, buttons: []}]};
+  instance._draftKey = () => null;
+  const hint = instance._renderPositionHint({button_page: 0, button_index: 0});
+  assert.match(hint, /Assign an action/);
+  assert.match(hint, /Moves to position/);
+  assert.match(hint, /\{\{ value \}\}/);
+  assert.equal(instance._renderPositionHint({button_page: 0, button_index: 4}), '');   // ON
+  instance._physical.template = 'STRIP';
+  assert.equal(instance._renderPositionHint({button_page: 0, button_index: 0}), '');
+});
+
+test('curtain cards carry a Positions badge', () => {
+  const instance = panel();
+  instance._nativeArtworkSrc = () => '';
+  const html = instance._nativeTypeChoices([{value: 'CURTAIN', title: 'Curtains', positions: true}], '', 'x');
+  assert.match(html, /<small class="number">Positions<\/small>/);
+  assert.match(html, /A–D move to a position/);
+});
+
+test('switching to or from a Thermostat or curtains takes the new type\'s own keys', () => {
+  const instance = panel();
+  const trv = {value: 'TRV', profile: 'TRV', title: 'Thermostat', number: true, control_mode: 6,
+    main_keys: [{index: 4, function: 5, actionable: true}, {index: 5, function: 6, actionable: true},
+      {index: 8, function: 60, actionable: true}, {index: 9, function: 61, actionable: true}]};
+  const curtain = {value: 'CURTAIN', profile: 'CURTAIN', title: 'Curtains', positions: true,
+    main_keys: [{index: 4, function: 5, actionable: true}, {index: 0, function: 1310, actionable: true}]};
+  const strip = {value: 'STRIP', profile: 'STRIP', title: 'Light strip', main_keys: [{index: 4, function: 5, actionable: true}]};
+  const fan = {value: 'FAN', profile: 'FAN', title: 'Fan', main_keys: [{index: 4, function: 5, actionable: true}]};
+  instance._nativeProfiles = [trv, curtain, strip, fan];
+  instance._nativeProfile = (value) => instance._nativeProfiles.find((item) => item.value === value);
+  instance._physical = {kind: 'native', native_type: 'CURTAIN', template: 'CURTAIN',
+    pages: [{index: 0, buttons: [{index: 0, transport: 'native', function: 1310}, {index: 10, transport: 'native', function: 22}]}]};
+  assert.equal(instance._changeNativeType('TRV'), true);
+  assert.deepEqual(instance._physical.pages[0].buttons.map((key) => key.function), [5, 6, 60, 61]);
+  assert.deepEqual(JSON.parse(JSON.stringify(instance._physical.number_range)), {min: 5, max: 35, step: 1});
+  assert.equal(instance._changeNativeType('STRIP'), true);
+  assert.deepEqual(instance._physical.pages[0].buttons.map((key) => key.function), [5]);
+  assert.equal(instance._physical.number_range, undefined);
+  // between two ordinary types the keys are the user's and stay
+  instance._physical.pages[0].buttons.push({index: 10, transport: 'native', function: 22});
+  instance._changeNativeType('FAN');
+  assert.equal(instance._physical.pages[0].buttons.length, 2);
+  // a Thermostat that still has curtain keys is offered its own
+  instance._physical = {kind: 'native', native_type: 'TRV', template: 'TRV',
+    pages: [{index: 0, buttons: [{index: 0, transport: 'native', function: 1310}]}]};
+  assert.match(instance._renderStockKeysOffer(), /Use the Thermostat keys/);
+  instance._physical.pages[0].buttons = trv.main_keys.map((key) => ({index: key.index, transport: 'native', function: key.function}));
+  assert.equal(instance._renderStockKeysOffer(), '');
+});

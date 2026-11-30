@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.54.6
+
+- New Bridge remote type **Media box**, with a picture of two stacked boxes. It uses a type the remote's firmware knows but the SwitchBot app never writes (0xFD), the only way to get that picture. It opens the remote's ordinary native screen and starts with ON and OFF; its layout is edited like any other.
+- On curtains, roller shades and tilt blinds, **Assign an action** on an empty A–D key now makes a position key (10, 30, 50, 70; tilt 95, 85, 75, 65) with its **Moves to position** field, and an A–D key that sends something else offers **Make it a position key**. Before, an empty A–D key became an ordinary button with no position.
+- The Curtains, Roller shade and Tilt blinds cards carry a **Positions** badge, as the Thermostat card carries **Temperature**.
+- Selecting A–D on such a remote explains, as the Thermostat's Number button does, how to give it a position and that a press passes it on as `{{ value }}`.
+- Fix changing a remote's **Type** to or from **Thermostat** or a curtain, roller shade or tilt-blind type: only the picture and screen changed and the keys stayed, so a curtain switched to Thermostat still behaved as a curtain (and sent no number). On these types what a key does depends on the type, so the Main page now becomes the new type's own keys. A remote already left with keys that do not fit its type shows **Use the … keys** under Type.
+- The Bridge add-on is unchanged in this release (0.53.10 is the latest).
+
 ## 0.54.5
 
 - A Thermostat remote's range can be set: **Min**, **Max** and **Step** under the **Number** button (ON, + or −), saved with the layout. The remote keeps them in its keys and stops + and − at Min and Max; the step can be 0.1–25.5 and the bounds 0–6553.5. Before, every Thermostat used the app's 5–35 in steps of 1. The screen shows whole numbers and starts at 26 every time the remote is written.
