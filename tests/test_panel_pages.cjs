@@ -1687,7 +1687,7 @@ test('Fetch a fresh key lives in Diagnostics, not in the account section', () =>
   assert.doesNotMatch(instance._renderDiagnostics(), /cloudRefreshKey/);
 });
 
-test('the Thermostat type card carries a Number badge and other native cards none', () => {
+test('the Thermostat type card carries a Temperature badge and other native cards none', () => {
   const instance = panel();
   instance._nativeArtworkSrc = () => '';
   const html = instance._nativeTypeChoices([
@@ -1695,7 +1695,91 @@ test('the Thermostat type card carries a Number badge and other native cards non
     {value: 'STRIP', title: 'Light strip'},
   ], 'STRIP', 'add-native-type');
   const [trv, strip] = html.split('</button>');
-  assert.match(trv, /<small class="number">Number<\/small>/);
+  assert.match(trv, /<small class="number">Temperature<\/small>/);
   assert.match(trv, /send the number \(temperature\) to Home Assistant/);
   assert.doesNotMatch(strip, /class="number"/);
+});
+
+test('ON, + and − of a Thermostat show and save the one Number binding with its hint', () => {
+  const instance = panel();
+  const actions = [{action: 'persistent_notification.create', data: {message: '{{ value }}'}}];
+  const number = (index, fn) => ({button_id: 'number', button_index: index, button_page: 0,
+    button_function: fn, label: 'Number', actions, has_override: true});
+  instance._remote = () => ({remote_id: 'trv', pages: [{index: 0, buttons: [
+    number(4, 5), number(8, 60), number(9, 61),
+    {button_id: 'p0_k5', button_index: 5, button_page: 0, button_function: 6, label: 'OFF', actions: []},
+  ]}]});
+  instance._remoteId = 'trv';
+  instance._physical = {kind: 'native', template: 'TRV', pages: [{index: 0, buttons: [
+    {index: 4, transport: 'native', function: 5}, {index: 5, transport: 'native', function: 6},
+    {index: 8, transport: 'native', function: 60}, {index: 9, transport: 'native', function: 61},
+  ]}]};
+  instance._physicalBaseline = structuredClone(instance._physical);
+  instance._resetPhysicalOrigins(instance._physical);
+  instance._layoutProfile = () => ({main_positions: [4, 5, 8, 9], main_keys: []});
+  const [main] = instance._pages();
+  const byIndex = Object.fromEntries(main.buttons.map((item) => [item.button_index, item]));
+  for (const index of [4, 8, 9]) {
+    assert.equal(byIndex[index].button_id, 'number');
+    assert.equal(byIndex[index].draft_only, false);
+    assert.deepEqual(JSON.parse(JSON.stringify(byIndex[index].actions)), actions);
+    assert.equal(instance._mappingKey(byIndex[index]), 'number');
+  }
+  assert.equal(byIndex[5].button_id, 'p0_k5');
+  assert.equal(instance._mappingKey(byIndex[5]), 'p0_k5');
+});
+
+test('the Number binding explains {{ value }} whatever its mode', () => {
+  const instance = panel();
+  const remote = {remote_id: 'trv', pages: [], reachability: {level: 'full'}};
+  const button = {button_id: 'number', button_page: 0, button_index: 4, button_function: 5,
+    label: 'Number', actions: [], remote_id: 'trv'};
+  instance._status = () => ['mapped', 'Mapped'];
+  instance._canTest = () => true;
+  instance._renderKeyEditor = () => '';
+  for (const mode of ['preset', 'actions', 'disabled']) {
+    instance._mode = mode;
+    const html = instance._editor(button, remote);
+    assert.match(html, /number-hint/);
+    assert.match(html, /\{\{ value \}\}/);
+  }
+  const off = instance._editor({...button, button_id: 'p0_k5', button_index: 5, label: 'OFF'}, remote);
+  assert.doesNotMatch(off, /number-hint/);
+});
+
+test('typing in an action keeps its editor: same value back, same element after a re-render', async () => {
+  const instance = panel();
+  instance._mode = 'actions';
+  instance._buttonId = 'p0_k4';
+  instance._draftScope = () => 'entry|trv';
+  instance._rememberMapping = () => {};
+  instance._updateActionEditor = () => {};
+  class Host { constructor() { this.children = []; this.isConnected = true; this.innerHTML = ''; }
+    append(child) { this.children = [child]; } closest() { return null; } querySelector() { return null; } }
+  let host = new Host();
+  instance.shadowRoot = {getElementById: (id) => (id === 'visualActionEditor' ? host : null)};
+  const created = [];
+  const listeners = {};
+  context.customElements.get = (name) => (name === 'ha-selector' ? class {} : undefined);
+  context.document = {createElement: () => {
+    const element = {isConnected: true, addEventListener: (type, fn) => { listeners[type] = fn; }};
+    created.push(element);
+    return element;
+  }};
+  await instance._mountActionSelector();
+  const [selector] = created;
+  const typed = [{action: 'persistent_notification.create', data: {message: 'Temp {{ value }}'}}];
+  listeners['value-changed']({detail: {value: typed}});
+  assert.equal(selector.value, typed, 'the editor gets back the very list it sent, not a copy');
+  assert.equal(instance._draftActions, typed);
+  host = new Host();                                  // the panel re-renders
+  await instance._mountActionSelector();
+  assert.equal(created.length, 1, 'no new editor for the same button');
+  assert.equal(host.children[0], selector);
+  instance._buttonId = 'p0_k5';                       // another button gets its own editor
+  instance._draftActions = [];
+  await instance._mountActionSelector();
+  assert.equal(created.length, 2);
+  context.customElements.get = () => undefined;
+  delete context.document;
 });

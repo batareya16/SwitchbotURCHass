@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.54.2
+
+- Fix the **Number** button of a Thermostat remote in Studio: ON, + and − were shown as new buttons with no actions, their actions were saved under the key's own position, which the number never runs, and saving could fail with "Button not found". The three keys now open the one Number binding and save to it.
+- Selecting ON, + or − of a Thermostat now explains, in every mode, that they send the number on the screen as `{{ value }}`, with examples for a thermostat and for a notification. **Test saved mapping** on it uses 21.0 as the number.
+- Fix the action editor closing the action being edited at every keystroke. Studio handed Home Assistant's editor a copy of what it had just sent, and the editor took every copied action for a new one. The editor is also kept when the panel redraws, so an open action stays open.
+- **⤢ Expand** above a button's actions opens them in a large editor over the panel, like Developer Tools, with a **Visual** and a **YAML** view of the same actions. **Done** or Esc returns to the panel.
+- The Thermostat card's badge now reads **Temperature** instead of Number.
+- The Bridge add-on is unchanged in this release (0.53.8 is the latest).
+
 ## 0.54.1
 
 - New Bridge remote type **Thermostat** with the remote's number screen. ON, + and − send the number on the screen (5–35, in steps of 1) to Home Assistant, where the **Number** button of the remote runs its actions with it as `{{ value }}`, for example to set a thermostat's target temperature. OFF is an ordinary button.

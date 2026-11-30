@@ -710,6 +710,8 @@ class SwitchBotUrcPanel extends HTMLElement {
   }
 
   _mappingKey(button) {
+    // ON, + and − of a number screen share one binding, saved as `number`.
+    if (button.button_id === "number") return "number";
     return this._physical ? `p${button.button_page}_k${button.button_index}` : button.button_id;
   }
 
@@ -875,8 +877,13 @@ class SwitchBotUrcPanel extends HTMLElement {
           const currentId = `p${page.index}_k${key.index}`;
           const origin = this._physicalOrigins[currentId];
           const identity = origin || currentId;
+          const remoteButtons = remotePages.flatMap((item) => item.buttons || []);
           const source = (!this._physicalBaseline || origin || !page.buttons.includes(key))
-            ? remotePages.flatMap((item) => item.buttons || []).find((item) => item.button_id === identity)
+            ? remoteButtons.find((item) => item.button_id === identity)
+              // On a number screen (Thermostat) ON, + and − send the number, so the server lists
+              // them as the one `number` binding; each key still carries its own position.
+              || (page.index === 0 && remoteButtons.find((item) => item.button_id === "number"
+                && item.button_index === key.index && (key.function ?? item.button_function) === item.button_function))
             : null;
           const profileKey = page.index === 0
             ? nativeProfile?.main_keys?.find((item) => item.index === key.index) : null;
@@ -885,7 +892,7 @@ class SwitchBotUrcPanel extends HTMLElement {
           return {
             ...source,
             draft_only: !source,
-            button_id: currentId,
+            button_id: source?.button_id === "number" ? "number" : currentId,
             button_page: page.index,
             button_index: key.index,
             button_function: key.function ?? key.pad_function ?? source?.button_function ?? profileKey?.function ?? 0,
@@ -1239,7 +1246,7 @@ class SwitchBotUrcPanel extends HTMLElement {
         aria-label="${name}" title="${title}" aria-pressed="${!!active}">
         <span class="native-type-art" aria-hidden="true">${artwork
           ? `<img src="${artwork}" alt="">` : "—"}</span>
-        ${item.number ? '<small class="number">Number</small>' : ""}
+        ${item.number ? '<small class="number">Temperature</small>' : ""}
       </button>`;
     }).join("")}</div>`;
   }
@@ -2074,6 +2081,7 @@ class SwitchBotUrcPanel extends HTMLElement {
     this._wireDiagnostics();
     this._wireCloud();
     this._mountActionSelector();
+    this._wireActionBox();
     this._ensureLayout();
     this._ensureCatalog();
     this._ensureCloud();
@@ -4309,6 +4317,7 @@ class SwitchBotUrcPanel extends HTMLElement {
         <b>No Home Assistant mapping for this remote.</b><span>${escapeHtml(remote.reachability.text)}
         A mapping saved here would never run, so it is not offered — what the key is on the
         remote is set above.</span></div>` : `
+      ${button.button_id === "number" ? `<div class="explanation number-hint"><b>ON, + and − send the number on the screen.</b><span>All three run the same actions, under Custom actions, with that number as <code>{{ value }}</code>, for example 21.0. For a thermostat: <b>Climate: Set target temperature</b> with temperature <code>{{ value }}</code>. A message to try it: <b>Notifications: Send a persistent notification</b> with message <code>Temperature {{ value }}</code>. Test saved mapping uses 21.0.</span></div>` : ""}
       <div class="mode-tabs">
         <button data-mode="preset" class="${this._mode === "preset" ? "selected" : ""}">Quick bind</button>
         <button data-mode="actions" class="${this._mode === "actions" ? "selected" : ""}">Custom actions</button>
@@ -4326,8 +4335,7 @@ class SwitchBotUrcPanel extends HTMLElement {
           like the ${escapeHtml(button.preset_copies.name)} button does. To make it do something
           else, choose Custom actions; to make it do nothing, choose Disabled.</span></div>` : ""}` : ""}
         ${this._mode === "disabled" ? `<div class="explanation danger"><b>Ignore this button.</b><span>Physical presses will be received but no Home Assistant action will run.</span></div>` : ""}
-        ${this._mode === "actions" && button.button_id === "number" ? `<div class="explanation"><b>ON, + and − send the number on the screen.</b><span>Each press runs these actions with that number as <code>{{ value }}</code>, for example 21.0. A thermostat: <b>Climate: Set target temperature</b> with temperature <code>{{ value }}</code>.</span></div>` : ""}
-        ${this._mode === "actions" ? `<div class="action-box"><div class="action-title"><b>Home Assistant actions</b><span id="actionSummary">${this._actionSummary()}</span></div><div id="visualActionEditor"></div><div id="selectOptionWarning" class="small" role="status">${escapeHtml(this._selectOptionWarning())}</div><p class="json-help">To run a script, choose <b>Script: Turn on</b> and select the script, or choose the script’s own action.</p><details><summary>Advanced JSON fallback</summary><textarea id="actionsJson" spellcheck="false" class="${this._jsonValid ? "" : "invalid"}">${escapeHtml(this._actionJsonDraft ?? JSON.stringify(this._draftActions, null, 2))}</textarea></details></div>` : ""}
+        ${this._mode === "actions" ? this._renderActionBox(button) : ""}
       </div>
       `}
       `;
@@ -4729,7 +4737,8 @@ class SwitchBotUrcPanel extends HTMLElement {
         this._dirty = true;
         this._jsonValid = true;
         event.target.classList.remove("invalid");
-        if (this._actionSelectorEl) this._actionSelectorEl.value = structuredClone(parsed);
+        if (this._actionSelectorEl) this._actionSelectorEl.value = parsed;
+        if (this._actionSelectorKept) this._actionSelectorKept.value = parsed;
       } catch (_error) {
         this._dirty = true;
         this._jsonValid = false;
@@ -4740,10 +4749,156 @@ class SwitchBotUrcPanel extends HTMLElement {
     });
   }
 
+  // The actions of one button, in the panel or expanded over it like Developer Tools: a large
+  // editor with a Visual and a YAML view of the same actions.
+  _renderActionBox(button) {
+    const expanded = Boolean(this._actionsExpanded);
+    const yaml = expanded && this._actionsView === "yaml";
+    const tab = (view, label) => `<button type="button" data-actions-view="${view}"
+      class="${(this._actionsView || "visual") === view ? "selected" : ""}">${label}</button>`;
+    return `<div class="action-box${expanded ? " expanded" : ""}"${expanded ? ' role="dialog" aria-modal="true" aria-label="Home Assistant actions"' : ""}>
+      <div class="action-title"><b>Home Assistant actions${expanded && button?.label ? ` · ${escapeHtml(button.label)}` : ""}</b>
+        <span class="action-tools"><span id="actionSummary">${this._actionSummary()}</span>
+        ${expanded ? `<span class="mode-tabs action-views">${tab("visual", "Visual")}${tab("yaml", "YAML")}</span>
+          <button type="button" class="secondary compact" id="collapseActions" title="Back to the panel (Esc)">Done</button>`
+          : `<button type="button" class="secondary compact" id="expandActions" title="Edit the actions in a large editor, with a YAML view">⤢ Expand</button>`}</span></div>
+      ${yaml ? '<div id="yamlActionEditor"></div>' : '<div id="visualActionEditor"></div>'}
+      <div id="selectOptionWarning" class="small" role="status">${escapeHtml(this._selectOptionWarning())}</div>
+      <p class="json-help">To run a script, choose <b>Script: Turn on</b> and select the script, or choose the script’s own action.</p>
+      ${expanded ? "" : `<details><summary>Advanced JSON fallback</summary><textarea id="actionsJson" spellcheck="false" class="${this._jsonValid ? "" : "invalid"}">${escapeHtml(this._actionJsonDraft ?? JSON.stringify(this._draftActions, null, 2))}</textarea></details>`}
+    </div>`;
+  }
+
+  _wireActionBox() {
+    const root = this.shadowRoot;
+    root.getElementById("expandActions")?.addEventListener("click", () => {
+      this._actionsExpanded = true;
+      this._actionsView ||= "visual";
+      this._render();
+    });
+    root.getElementById("collapseActions")?.addEventListener("click", () => this._collapseActions());
+    root.querySelectorAll("[data-actions-view]").forEach((element) => element.addEventListener("click", () => {
+      if (this._actionsView === element.dataset.actionsView) return;
+      this._actionsView = element.dataset.actionsView;
+      this._render();
+    }));
+    if (this._actionsExpanded && !this._actionsEscape) {
+      this._actionsEscape = (event) => {
+        if (event.key === "Escape" && this._actionsExpanded) this._collapseActions();
+      };
+      window.addEventListener("keydown", this._actionsEscape);
+    }
+    if (this._actionsExpanded && this._actionsView === "yaml") this._mountYamlEditor();
+  }
+
+  _collapseActions() {
+    this._actionsExpanded = false;
+    if (this._actionsEscape) window.removeEventListener("keydown", this._actionsEscape);
+    this._actionsEscape = null;
+    this._render();
+  }
+
+  // Which button's actions the visual editor shows: its element is kept for that button, so a
+  // re-render of the panel does not rebuild it and close the action someone is editing.
+  _actionEditorKey() {
+    return this._scenePanel ? `scene:${this._scenePanel.entryId}:${this._scenePanel.draft?.index ?? "new"}`
+      : `${this._draftScope()}|${this._buttonId}`;
+  }
+
+  _takeActions(actions) {
+    this._draftActions = actions;
+    this._dirty = true;
+    this._jsonValid = true;
+    this._actionJsonDraft = undefined;
+    const textarea = this.shadowRoot.getElementById("actionsJson");
+    if (textarea) {
+      textarea.value = JSON.stringify(actions, null, 2);
+      textarea.classList.remove("invalid");
+    }
+    this._rememberMapping();
+    this._updateActionEditor();
+  }
+
+  async _mountYamlEditor() {
+    const host = this.shadowRoot.getElementById("yamlActionEditor");
+    if (!host || host.firstChild) return;
+    host.innerHTML = loadingNote("Loading the YAML editor…", true);
+    const available = await this._ensureYamlEditor();
+    if (!host.isConnected) return;
+    host.innerHTML = "";
+    if (!available) {
+      // Without Home Assistant's YAML editor, the same actions as JSON, at full size.
+      const textarea = document.createElement("textarea");
+      textarea.id = "actionsJson";
+      textarea.className = `yaml-fallback${this._jsonValid ? "" : " invalid"}`;
+      textarea.spellcheck = false;
+      textarea.value = this._actionJsonDraft ?? JSON.stringify(this._draftActions, null, 2);
+      textarea.addEventListener("input", () => {
+        this._actionJsonDraft = textarea.value;
+        try {
+          const parsed = JSON.parse(textarea.value || "[]");
+          if (!Array.isArray(parsed)) throw new Error("The root value must be a list");
+          this._takeActions(parsed);
+          this._actionJsonDraft = textarea.value;
+        } catch (_error) {
+          this._dirty = true;
+          this._jsonValid = false;
+          textarea.classList.add("invalid");
+          this._rememberMapping();
+          this._updateActionEditor();
+        }
+      });
+      host.append(textarea);
+      return;
+    }
+    const editor = document.createElement("ha-yaml-editor");
+    editor.hass = this._hass;
+    editor.addEventListener("value-changed", (event) => {
+      event.stopPropagation();
+      const { value, isValid } = event.detail || {};
+      const actions = value == null ? [] : value;
+      if (isValid === false || !Array.isArray(actions)) {
+        this._dirty = true;
+        this._jsonValid = false;
+        this._rememberMapping();
+        this._updateActionEditor();
+        return;
+      }
+      this._takeActions(actions);
+    });
+    host.append(editor);
+    editor.defaultValue = this._draftActions;
+  }
+
+  async _ensureYamlEditor() {
+    if (customElements.get("ha-yaml-editor")) return true;
+    await this._ensureActionSelector();
+    if (customElements.get("ha-yaml-editor")) return true;
+    let timer;
+    try {
+      return await Promise.race([
+        customElements.whenDefined("ha-yaml-editor").then(() => true),
+        new Promise((resolve) => { timer = setTimeout(() => resolve(false), 4000); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async _mountActionSelector() {
     this._actionSelectorEl = null;
     const host = this.shadowRoot.getElementById("visualActionEditor");
     if (!host || this._mode !== "actions") return;
+    const key = this._actionEditorKey();
+    const kept = this._actionSelectorKept;
+    if (kept?.key === key && kept.value === this._draftActions && customElements.get("ha-selector")) {
+      // Same button, same actions: put the same editor back, with every row as it was.
+      kept.element.hass = this._hass;
+      this._actionSelectorEl = kept.element;
+      host.innerHTML = "";
+      host.append(kept.element);
+      return;
+    }
     const token = Symbol("mount");
     this._mountToken = token;
     host.innerHTML = loadingNote("Loading the action editor…", true);
@@ -4760,30 +4915,25 @@ class SwitchBotUrcPanel extends HTMLElement {
     selector.hass = this._hass;
     selector.selector = { action: {} };
     selector.label = "Actions";
+    const keep = { key, element: selector, value: this._draftActions };
     selector.addEventListener("value-changed", (event) => {
       if (!selector.isConnected || this._actionSelectorEl !== selector) return;
       const actions = event.detail?.value ?? [];
       if (!Array.isArray(actions) || (this._jsonValid
           && JSON.stringify(actions) === JSON.stringify(this._draftActions))) return;
-      this._draftActions = structuredClone(actions);
-      selector.value = structuredClone(actions);
-      this._dirty = true;
-      this._jsonValid = true;
-      this._actionJsonDraft = undefined;
-      const textarea = this.shadowRoot.getElementById("actionsJson");
-      if (textarea) {
-        textarea.value = JSON.stringify(this._draftActions, null, 2);
-        textarea.classList.remove("invalid");
-      }
-      this._rememberMapping();
-      this._updateActionEditor();
+      // The very value the editor sent, not a copy: Home Assistant's action list tells its rows
+      // apart by these objects, and a copy made every row new, which closed the one being typed in.
+      selector.value = actions;
+      keep.value = actions;
+      this._takeActions(actions);
     });
     this._actionSelectorEl = selector;
+    this._actionSelectorKept = keep;
     host.innerHTML = "";
     host.append(selector);
     // After appending, not before: a property set on a detached element is the usual way a
     // web component ends up showing nothing when it does have a value.
-    selector.value = structuredClone(this._draftActions);
+    selector.value = this._draftActions;
   }
 
   async _ensureActionSelector() {
@@ -5014,7 +5164,7 @@ class SwitchBotUrcPanel extends HTMLElement {
       @media(max-width:600px){.profile-conflict-row{grid-template-columns:1fr}}
       :host{display:block;min-height:100%;background:var(--primary-background-color,#f5f6f8);color:var(--primary-text-color,#17202a);font-family:var(--paper-font-body1_-_font-family,system-ui,sans-serif)}
       .apply-bar{flex-wrap:wrap}.apply-bar .profile-select{display:grid;gap:4px;min-width:min(100%,260px);font-size:12px;font-weight:700;color:var(--secondary-text-color,#68727d)}.apply-bar .profile-select select{margin:0}.apply-bar>.small{flex:1 1 260px}
-      *{box-sizing:border-box}button,select,textarea{font:inherit}main{max-width:1460px;margin:auto;padding:28px clamp(16px,3vw,44px) 64px}header{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin-bottom:24px}h1{font-size:clamp(30px,4vw,48px);line-height:1;margin:5px 0 8px;letter-spacing:-.04em}header p{margin:0;color:var(--secondary-text-color,#68727d)}.eyebrow{font-size:11px;font-weight:800;letter-spacing:.18em;color:var(--primary-color,#03a9f4)}.header-actions{display:flex;align-items:center;gap:10px}.battery,.live{height:40px;display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:20px;background:var(--card-background-color,#fff);box-shadow:0 6px 18px #0000000a;font-weight:700}.live i{width:8px;height:8px;border-radius:50%;background:#26c281;box-shadow:0 0 0 5px #26c28122}.icon-button{width:40px;height:40px;border:0;border-radius:50%;background:var(--card-background-color,#fff);cursor:pointer;font-size:22px}.selectors{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px;background:var(--card-background-color,#fff);padding:20px 22px;border-radius:20px;box-shadow:0 12px 40px #0000000a}.selectors label{font-size:12px;font-weight:700;color:var(--secondary-text-color,#68727d)}select{width:100%;height:44px;margin-top:7px;padding:0 12px;border:1px solid var(--divider-color,#dfe3e8);border-radius:11px;background:var(--card-background-color,#fff);color:inherit}.identity{display:grid;align-content:center;min-width:150px;padding-top:2px}.identity span,.identity small{font-size:11px;color:var(--secondary-text-color,#68727d)}.identity code{font-weight:800;font-size:14px;margin:3px 0}.quick-bind{display:grid;grid-template-columns:1fr minmax(220px,320px);align-items:center;gap:16px;margin:18px 0;padding:18px 22px;background:color-mix(in srgb,var(--primary-color,#03a9f4) 8%,var(--card-background-color,#fff));border:1px solid color-mix(in srgb,var(--primary-color,#03a9f4) 24%,transparent);border-radius:16px}.quick-bind div{display:grid}.quick-bind span{font-size:12px;color:var(--secondary-text-color,#68727d);margin-top:3px}.quick-bind select{margin:0}.pages{display:flex;gap:8px;overflow:auto;margin:22px 0 16px;padding:5px}.pages button,.mode-tabs button{border:0;padding:10px 16px;border-radius:12px;background:transparent;color:var(--secondary-text-color,#68727d);font-weight:700;cursor:pointer;white-space:nowrap}.pages button.selected,.mode-tabs button.selected{background:var(--primary-color,#03a9f4);color:#fff;box-shadow:0 5px 14px color-mix(in srgb,var(--primary-color,#03a9f4) 30%,transparent)}.workspace{display:grid;grid-template-columns:minmax(340px,.9fr) minmax(400px,1.1fr);gap:26px;align-items:start}.remote-stage,.editor{background:var(--card-background-color,#fff);border-radius:24px;padding:26px 28px;box-shadow:0 14px 50px #0000000d}.remote-stage{display:grid;justify-items:center}.remote-shell{width:min(100%,420px);padding:18px;border-radius:42px;background:linear-gradient(145deg,#242a31,#0f1318);box-shadow:0 30px 55px #0005,inset 0 1px 1px #ffffff2b}.remote-top{height:62px;padding:4px 10px;color:#eaf0f4;display:flex;justify-content:space-between;align-items:center}.remote-top span{font-weight:800}.remote-top small{color:#8f9ba7}.screen{min-height:455px;padding:18px;border-radius:26px;background:linear-gradient(160deg,#edf2ed,#dce7df);color:#1f2924;box-shadow:inset 0 0 0 1px #ffffffaa,inset 0 8px 30px #8295891f}.screen-title{text-align:center;text-transform:uppercase;font-size:11px;letter-spacing:.16em;font-weight:900;color:#627168;margin-bottom:15px}.button-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.remote-button{position:relative;min-height:82px;padding:10px 5px 8px;border:1px solid #26392d14;border-radius:18px;background:#f7faf7;color:#27352d;display:grid;place-items:center;align-content:center;gap:4px;cursor:pointer;transition:transform .16s,box-shadow .16s,border-color .16s}.remote-button:hover{transform:translateY(-2px);box-shadow:0 8px 18px #354d3c1c}.remote-button.selected{border-color:#03a9f4;box-shadow:0 0 0 3px #03a9f429}.remote-button.pressed{animation:press .85s ease}.remote-button .glyph{font-size:23px;font-weight:500}.remote-button>span:not(.glyph){max-width:100%;font-size:9px;font-weight:800;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis}.remote-button i{position:absolute;top:8px;right:8px;width:7px;height:7px;border-radius:50%}.remote-button.preset i,.legend i.preset{background:#3c8cff}.remote-button.custom i,.legend i.custom{background:#25bd76}.remote-button.disabled i,.legend i.disabled{background:#ee5b66}.remote-button.none i,.legend i.none{background:#9aa4ad}.remote-footer{height:54px;display:flex;align-items:center;justify-content:center;gap:8px}.remote-footer span{width:5px;height:5px;border-radius:50%;background:#ffffff40}.legend{display:flex;flex-wrap:wrap;justify-content:center;gap:16px;margin-top:22px;color:var(--secondary-text-color,#68727d);font-size:11px}.legend span{display:flex;align-items:center;gap:5px}.legend i{width:8px;height:8px;border-radius:50%}.editor{min-height:570px}.editor-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.editor h2{font-size:28px;margin:8px 0 2px;letter-spacing:-.025em}.status-pill{display:inline-flex;border-radius:10px;padding:5px 9px;font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:.09em}.status-pill.preset{background:#3c8cff1c;color:#2373de}.status-pill.custom{background:#25bd761c;color:#15965a}.status-pill.disabled{background:#ee5b661c;color:#d93f4b}.status-pill.none{background:#9aa4ad22;color:#69747d}dl{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:20px 0;border:1px solid var(--divider-color,#e2e5e8);border-radius:14px;overflow:hidden}dl div{padding:12px 14px;border-bottom:1px solid var(--divider-color,#e2e5e8)}dl div:nth-last-child(-n+2){border-bottom:0}dt{font-size:10px;text-transform:uppercase;color:var(--secondary-text-color,#68727d);letter-spacing:.08em}dd{margin:4px 0 0;font-weight:700}.mode-tabs{display:flex;gap:4px;padding:4px;background:var(--secondary-background-color,#f1f3f5);border-radius:14px}.mode-tabs button{flex:1;font-size:12px;padding:10px}.mode-content{min-height:215px;margin-top:16px}.explanation{display:grid;gap:6px;padding:20px;border-radius:16px;background:#3c8cff12;border:1px solid #3c8cff33}.explanation span,.action-title span,.json-help{font-size:12px;color:var(--secondary-text-color,#68727d)}.explanation.danger{background:#ee5b6610;border-color:#ee5b6633}.action-box{display:grid;gap:14px}.action-title{display:flex;justify-content:space-between}#visualActionEditor{min-height:70px}.link-button{border:0;padding:0;background:none;color:var(--primary-color,#03a9f4);font-weight:800;cursor:pointer;text-decoration:underline}details{border-top:1px solid var(--divider-color,#e2e5e8);padding-top:10px}summary{cursor:pointer;font-size:12px;color:var(--secondary-text-color,#68727d)}textarea{width:100%;min-height:160px;margin-top:10px;padding:12px;border:1px solid var(--divider-color,#dfe3e8);border-radius:12px;background:var(--code-editor-background-color,#111820);color:var(--code-editor-text-color,#dce8ef);font:12px/1.5 ui-monospace,monospace;resize:vertical}textarea.invalid{border-color:#e74c3c;box-shadow:0 0 0 2px #e74c3c33}.primary,.secondary{height:42px;padding:0 18px;border:1px solid transparent;border-radius:12px;font-weight:700;white-space:nowrap;cursor:pointer;transition:background .15s,box-shadow .15s,transform .12s,border-color .15s}
+      *{box-sizing:border-box}button,select,textarea{font:inherit}main{max-width:1460px;margin:auto;padding:28px clamp(16px,3vw,44px) 64px}header{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin-bottom:24px}h1{font-size:clamp(30px,4vw,48px);line-height:1;margin:5px 0 8px;letter-spacing:-.04em}header p{margin:0;color:var(--secondary-text-color,#68727d)}.eyebrow{font-size:11px;font-weight:800;letter-spacing:.18em;color:var(--primary-color,#03a9f4)}.header-actions{display:flex;align-items:center;gap:10px}.battery,.live{height:40px;display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:20px;background:var(--card-background-color,#fff);box-shadow:0 6px 18px #0000000a;font-weight:700}.live i{width:8px;height:8px;border-radius:50%;background:#26c281;box-shadow:0 0 0 5px #26c28122}.icon-button{width:40px;height:40px;border:0;border-radius:50%;background:var(--card-background-color,#fff);cursor:pointer;font-size:22px}.selectors{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px;background:var(--card-background-color,#fff);padding:20px 22px;border-radius:20px;box-shadow:0 12px 40px #0000000a}.selectors label{font-size:12px;font-weight:700;color:var(--secondary-text-color,#68727d)}select{width:100%;height:44px;margin-top:7px;padding:0 12px;border:1px solid var(--divider-color,#dfe3e8);border-radius:11px;background:var(--card-background-color,#fff);color:inherit}.identity{display:grid;align-content:center;min-width:150px;padding-top:2px}.identity span,.identity small{font-size:11px;color:var(--secondary-text-color,#68727d)}.identity code{font-weight:800;font-size:14px;margin:3px 0}.quick-bind{display:grid;grid-template-columns:1fr minmax(220px,320px);align-items:center;gap:16px;margin:18px 0;padding:18px 22px;background:color-mix(in srgb,var(--primary-color,#03a9f4) 8%,var(--card-background-color,#fff));border:1px solid color-mix(in srgb,var(--primary-color,#03a9f4) 24%,transparent);border-radius:16px}.quick-bind div{display:grid}.quick-bind span{font-size:12px;color:var(--secondary-text-color,#68727d);margin-top:3px}.quick-bind select{margin:0}.pages{display:flex;gap:8px;overflow:auto;margin:22px 0 16px;padding:5px}.pages button,.mode-tabs button{border:0;padding:10px 16px;border-radius:12px;background:transparent;color:var(--secondary-text-color,#68727d);font-weight:700;cursor:pointer;white-space:nowrap}.pages button.selected,.mode-tabs button.selected{background:var(--primary-color,#03a9f4);color:#fff;box-shadow:0 5px 14px color-mix(in srgb,var(--primary-color,#03a9f4) 30%,transparent)}.workspace{display:grid;grid-template-columns:minmax(340px,.9fr) minmax(400px,1.1fr);gap:26px;align-items:start}.remote-stage,.editor{background:var(--card-background-color,#fff);border-radius:24px;padding:26px 28px;box-shadow:0 14px 50px #0000000d}.remote-stage{display:grid;justify-items:center}.remote-shell{width:min(100%,420px);padding:18px;border-radius:42px;background:linear-gradient(145deg,#242a31,#0f1318);box-shadow:0 30px 55px #0005,inset 0 1px 1px #ffffff2b}.remote-top{height:62px;padding:4px 10px;color:#eaf0f4;display:flex;justify-content:space-between;align-items:center}.remote-top span{font-weight:800}.remote-top small{color:#8f9ba7}.screen{min-height:455px;padding:18px;border-radius:26px;background:linear-gradient(160deg,#edf2ed,#dce7df);color:#1f2924;box-shadow:inset 0 0 0 1px #ffffffaa,inset 0 8px 30px #8295891f}.screen-title{text-align:center;text-transform:uppercase;font-size:11px;letter-spacing:.16em;font-weight:900;color:#627168;margin-bottom:15px}.button-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.remote-button{position:relative;min-height:82px;padding:10px 5px 8px;border:1px solid #26392d14;border-radius:18px;background:#f7faf7;color:#27352d;display:grid;place-items:center;align-content:center;gap:4px;cursor:pointer;transition:transform .16s,box-shadow .16s,border-color .16s}.remote-button:hover{transform:translateY(-2px);box-shadow:0 8px 18px #354d3c1c}.remote-button.selected{border-color:#03a9f4;box-shadow:0 0 0 3px #03a9f429}.remote-button.pressed{animation:press .85s ease}.remote-button .glyph{font-size:23px;font-weight:500}.remote-button>span:not(.glyph){max-width:100%;font-size:9px;font-weight:800;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis}.remote-button i{position:absolute;top:8px;right:8px;width:7px;height:7px;border-radius:50%}.remote-button.preset i,.legend i.preset{background:#3c8cff}.remote-button.custom i,.legend i.custom{background:#25bd76}.remote-button.disabled i,.legend i.disabled{background:#ee5b66}.remote-button.none i,.legend i.none{background:#9aa4ad}.remote-footer{height:54px;display:flex;align-items:center;justify-content:center;gap:8px}.remote-footer span{width:5px;height:5px;border-radius:50%;background:#ffffff40}.legend{display:flex;flex-wrap:wrap;justify-content:center;gap:16px;margin-top:22px;color:var(--secondary-text-color,#68727d);font-size:11px}.legend span{display:flex;align-items:center;gap:5px}.legend i{width:8px;height:8px;border-radius:50%}.editor{min-height:570px}.editor-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.editor h2{font-size:28px;margin:8px 0 2px;letter-spacing:-.025em}.status-pill{display:inline-flex;border-radius:10px;padding:5px 9px;font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:.09em}.status-pill.preset{background:#3c8cff1c;color:#2373de}.status-pill.custom{background:#25bd761c;color:#15965a}.status-pill.disabled{background:#ee5b661c;color:#d93f4b}.status-pill.none{background:#9aa4ad22;color:#69747d}dl{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:20px 0;border:1px solid var(--divider-color,#e2e5e8);border-radius:14px;overflow:hidden}dl div{padding:12px 14px;border-bottom:1px solid var(--divider-color,#e2e5e8)}dl div:nth-last-child(-n+2){border-bottom:0}dt{font-size:10px;text-transform:uppercase;color:var(--secondary-text-color,#68727d);letter-spacing:.08em}dd{margin:4px 0 0;font-weight:700}.mode-tabs{display:flex;gap:4px;padding:4px;background:var(--secondary-background-color,#f1f3f5);border-radius:14px}.mode-tabs button{flex:1;font-size:12px;padding:10px}.mode-content{min-height:215px;margin-top:16px}.explanation{display:grid;gap:6px;padding:20px;border-radius:16px;background:#3c8cff12;border:1px solid #3c8cff33}.explanation span,.action-title span,.json-help{font-size:12px;color:var(--secondary-text-color,#68727d)}.explanation.danger{background:#ee5b6610;border-color:#ee5b6633}.action-box{display:grid;gap:14px}.action-box.expanded{position:fixed;inset:3vh max(3vw,16px);z-index:30;align-content:start;overflow:auto;padding:24px 28px;border-radius:20px;background:var(--card-background-color,#fff);box-shadow:0 0 0 100vmax #0008,0 30px 80px #0006}.action-box.expanded #visualActionEditor{min-height:50vh}.action-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}.action-views{padding:3px}.action-views button{padding:6px 14px;flex:none}#yamlActionEditor{min-height:50vh}#yamlActionEditor ha-yaml-editor{display:block}textarea.yaml-fallback{min-height:60vh}.action-title{display:flex;justify-content:space-between}#visualActionEditor{min-height:70px}.link-button{border:0;padding:0;background:none;color:var(--primary-color,#03a9f4);font-weight:800;cursor:pointer;text-decoration:underline}details{border-top:1px solid var(--divider-color,#e2e5e8);padding-top:10px}summary{cursor:pointer;font-size:12px;color:var(--secondary-text-color,#68727d)}textarea{width:100%;min-height:160px;margin-top:10px;padding:12px;border:1px solid var(--divider-color,#dfe3e8);border-radius:12px;background:var(--code-editor-background-color,#111820);color:var(--code-editor-text-color,#dce8ef);font:12px/1.5 ui-monospace,monospace;resize:vertical}textarea.invalid{border-color:#e74c3c;box-shadow:0 0 0 2px #e74c3c33}.primary,.secondary{height:42px;padding:0 18px;border:1px solid transparent;border-radius:12px;font-weight:700;white-space:nowrap;cursor:pointer;transition:background .15s,box-shadow .15s,transform .12s,border-color .15s}
       .primary{background:var(--primary-color,#03a9f4);color:#fff}
       .primary:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 8px 20px color-mix(in srgb,var(--primary-color,#03a9f4) 38%,transparent)}
       .secondary{background:var(--secondary-background-color,#edf0f3);color:var(--primary-text-color,#17202a)}

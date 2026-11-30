@@ -51,7 +51,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PANEL_URL = "switchbot-urc"
 STATIC_URL = "/switchbot_urc_static"
-FRONTEND_VERSION = "0.54.1"
+FRONTEND_VERSION = "0.54.2"
 
 
 def _entry(hass: HomeAssistant, entry_id: str) -> ConfigEntry | None:
@@ -772,7 +772,9 @@ def ws_studio_test_button(
             "source": "studio",
             "address": entry.data[CONF_ADDRESS],
             "worws_address": entry.data[CONF_ADDRESS],
-        },
+        }
+        # A test of a number screen's Number button needs a number for its `{{ value }}`.
+        | ({"value": 21.0} if button["button_id"] == "number" else {}),
     )
     connection.send_result(msg["id"], {"fired": True})
 
