@@ -9,7 +9,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: batareya16/switchbot-urc-addon
-          ref: 4b3457a97dbe0f3f93683494c4aa478ee0a4966c
+          ref: 947b0c30a73304ed6139b6459d7fd7f0bc20e545
           path: addons
           persist-credentials: false
       - uses: actions/setup-python@v5
