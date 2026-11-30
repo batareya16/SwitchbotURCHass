@@ -21,6 +21,7 @@ from . import commands as c
 from . import addressing
 from . import install
 from . import ir_catalog
+from . import number_keys
 from . import targets
 from .catalog import DEVICE_TYPES, ICON_CHOICES, ICONS
 from .cloud import CloudError
@@ -241,6 +242,7 @@ async def _delete_remote(hass, connection, msg):
             # factory reset. Dropping the local record is then the whole job, and refusing
             # would leave Studio showing a remote that does not exist.
             dropped = _forget_remote(hass, entry, msg["remote_id"])
+            await number_keys.forget_on_bridge(hass, remote, bound_address)
             connection.send_result(msg["id"], {
                 "deleted": msg["remote_id"], "rows": len(table), "device_untouched": True,
                 "bindings_removed": dropped,
@@ -280,6 +282,8 @@ async def _delete_remote(hass, connection, msg):
             raise ValueError("the remote is still in the device table after the delete")
 
         dropped = _forget_remote(hass, entry, msg["remote_id"])
+        # The delete cleared the remote's key for this address; the bridge drops its copy too.
+        await number_keys.forget_on_bridge(hass, remote, bound_address)
         connection.send_result(msg["id"], {
             "bindings_removed": dropped,
             "deleted": msg["remote_id"], "rows": len(after),
@@ -347,6 +351,7 @@ async def _delete_table_row(hass, connection, msg):
                     and item.get("index") in (None, slot)):
                 forgotten += 1 + _forget_remote(
                     hass, entry, str(item.get("remote_id") or item.get("device_id") or ""))
+                await number_keys.forget_on_bridge(hass, item)
                 break
         connection.send_result(msg["id"], {"slot": slot, "rows": len(after), "forgot_record": bool(forgotten)})
     except Exception as err:  # noqa: BLE001 - the panel shows the message as-is
@@ -487,6 +492,8 @@ async def _create_native_remote(hass, connection, msg):
         )
         device_type = selected_type["device_type"]
         remote_id = new_remote_id(entry)
+        number_key = (number_keys.new_key(list(entry.options.get("remotes", [])))
+                      if number_keys.is_number_remote({"device_type": device_type}) else None)
         # "device" (or no choice) keeps the picture that belongs to the type; any other icon
         # replaces it, because the firmware picks the picture from a nonzero icon first.
         chosen = str(msg.get("icon") or "device").lower()
@@ -500,6 +507,7 @@ async def _create_native_remote(hass, connection, msg):
             icon_name=icon_name,
             control_mode=selected_type["control_mode"],
             event_remote_id=remote_id,
+            comm_key=number_key,
         )
         await install.bind_native_once(client, stages, device_id=address)
         store_device_table(hass, entry, [*table, (
@@ -521,10 +529,13 @@ async def _create_native_remote(hass, connection, msg):
             "buttons": [],
             "custom_layout": c.editable_layout_from_native_profile(device_type),
             "physical_packets": [packet.hex() for stage, packet in stages if stage.startswith("bind_")],
+            **number_keys.key_fields(number_key),
         })
         _save_remotes(hass, entry, remotes)
+        key_given = await number_keys.tell_bridge(hass, remotes[-1], address)
         connection.send_result(msg["id"], {
             "remote_id": remote_id, "slot": slot, "bridge": address,
+            **({} if key_given else {"number_key_missing": True}),
         })
     except Exception as err:  # noqa: BLE001 - the panel shows the message as-is
         _LOGGER.exception("Remote Studio create failed")
@@ -618,6 +629,7 @@ async def _install_ir_remote(hass, connection, msg):
             # "device" keeps the icon the catalog or account profile carries.
             icon_name=(msg["icon"] if msg.get("icon") not in (None, "device") else None),
             observe_table=lambda table: store_device_table(hass, entry, table),
+            comm_key_of=number_keys.key_of,
         )
         if errors.get("base") in {"ir_device_table_full", "ir_capacity_full"}:
             raise ValueError("No more IR remotes can be added. You can replace an installed IR remote.")

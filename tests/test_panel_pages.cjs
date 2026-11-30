@@ -1686,3 +1686,16 @@ test('Fetch a fresh key lives in Diagnostics, not in the account section', () =>
   instance._cloud = { connected: false };
   assert.doesNotMatch(instance._renderDiagnostics(), /cloudRefreshKey/);
 });
+
+test('the Thermostat type card carries a Number badge and other native cards none', () => {
+  const instance = panel();
+  instance._nativeArtworkSrc = () => '';
+  const html = instance._nativeTypeChoices([
+    {value: 'TRV', title: 'Thermostat', number: true},
+    {value: 'STRIP', title: 'Light strip'},
+  ], 'STRIP', 'add-native-type');
+  const [trv, strip] = html.split('</button>');
+  assert.match(trv, /<small class="number">Number<\/small>/);
+  assert.match(trv, /send the number \(temperature\) to Home Assistant/);
+  assert.doesNotMatch(strip, /class="number"/);
+});

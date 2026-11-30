@@ -717,6 +717,21 @@ class TestWholeRemote:
         assert page["buttons"][0]["remote_id"] == "abc123"
 
 
+class TestNumberTileBinding:
+    """On a TRV tile ON, + and - send the number, so they stand for one Number binding."""
+
+    def test_value_keys_share_the_number_binding(self, studio):
+        remote = {"remote_id": "35544954", "name": "Heating", "device_type": "TRV",
+                  "device_id": "DA7116E01F93", "index": 8}
+        pages = studio.remote_pages(remote, binding(number=ACTIONS))
+        main = next(page for page in pages if page["index"] == 0)
+        by_position = {button["position"]: button for button in main["buttons"]}
+        for position in ("ON", "UP", "DOWN"):
+            assert by_position[position]["button_id"] == "number"
+            assert by_position[position]["actions"] == ACTIONS
+        assert by_position["OFF"]["button_id"] == "p0_k5"
+
+
 class TestSubmenuRowsAreNotPhysicalKeys:
     """A submenu is a list drawn on the screen; its indexes are rows, not keys.
 

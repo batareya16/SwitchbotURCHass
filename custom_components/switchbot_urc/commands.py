@@ -70,6 +70,44 @@ BRIDGE_TAG_MAGIC = bytes.fromhex("f09d")
 BRIDGE_TAG_MAGIC_V2 = bytes.fromhex("f09e")
 BRIDGE_EVENT_MAGIC_V3 = bytes.fromhex("57f003")
 
+# ---- number screen (TRV, device type 0xF4) --------------------------------------------------
+# The first Main key whose command starts with FF holds the number page's metadata (ARM 0x8008):
+# FF <value length> <value offset> <upper x10> <lower x10> <step x10> <length> <command>.
+# + (60), - (61) and ON (5) send <command> with the value patched in, encrypted, and only to an
+# address the remote holds a communication key for (ARM 0x2798). Studio's command names the tile,
+# so the bridge reports the value of the right remote: 57 F0 04 <remote id> <slot> <value x10>.
+NUMBER_EVENT_MAGIC = bytes.fromhex("57f004")
+NUMBER_FUNCTIONS = frozenset({5, 60, 61})
+# The app's TRVKeyHandler: 5.0-35.0 in steps of 1.0.
+NUMBER_LOWER, NUMBER_UPPER, NUMBER_STEP = 5.0, 35.0, 1.0
+
+
+def number_key_command(
+    token: bytes, slot: int, *, lower: float = NUMBER_LOWER, upper: float = NUMBER_UPPER,
+    step: float = NUMBER_STEP,
+) -> bytes:
+    """The 19-byte key field of a number key: metadata and Studio's tagged value command."""
+    if len(token) != 4 or not 0 <= slot <= 0xFF:
+        raise ValueError("a number key needs a four-byte remote id and a one-byte slot")
+    upper_raw, lower_raw, step_raw = round(upper * 10), round(lower * 10), round(step * 10)
+    if not 0 <= lower_raw < upper_raw <= 0xFFFF or not 0 < step_raw <= 0xFF:
+        raise ValueError("the number range must be increasing and the step positive")
+    command = NUMBER_EVENT_MAGIC + token + bytes([slot, 0, 0])
+    return (bytes([0xFF, 2, len(command) - 2]) + s16(upper_raw) + s16(lower_raw)
+            + bytes([step_raw, len(command)]) + command)
+
+
+def build_comm_key(key_id: int, key: bytes) -> bytes:
+    """Give the remote a communication key (the app's sendCtrKeysToURC, first command)."""
+    if len(key) != 16 or not 0 <= key_id <= 0xFF:
+        raise ValueError("a communication key is 16 bytes with a one-byte id")
+    return bytes([0x0F, 0x20, 0x09, key_id]) + key
+
+
+def build_comm_key_address(key_id: int, device_id: str) -> bytes:
+    """Tie that key to the target address, bytes reversed like the app's macToBytes(mac, true)."""
+    return bytes([0x0F, 0x20, 0x08, key_id]) + id_to_bytes(device_id)[:6]
+
 
 def native_logical_device_id(physical_device_id: str, remote_id: str) -> str:
     """Build the firmware-compatible 11-byte native target table ID.
@@ -87,7 +125,7 @@ def native_logical_device_id(physical_device_id: str, remote_id: str) -> str:
 
 def _tag_bridge_keys(
     keys: list[dict], *, remote_id: str | None, remote_slot: int | None,
-    page_index: int, profile_id: int = 0,
+    page_index: int, profile_id: int = 0, number: bool = False,
 ) -> list[dict]:
     """Replace target commands with a compact, profile-independent bridge event.
 
@@ -95,6 +133,9 @@ def _tag_bridge_keys(
     WoStrip commands but cannot represent longer profiles such as TRV.  The fake hub does
     not execute the original target command, so v3 stores a dedicated 13-byte event packet:
     ``57 F0 03 profile remote-id slot page index keyFun``.
+
+    On a number screen (`number`), the Main keys that send the value carry the number metadata
+    and Studio's tagged value command instead (see number_key_command).
     """
     if remote_id is None:
         return [dict(item) for item in keys]
@@ -114,6 +155,10 @@ def _tag_bridge_keys(
                 raise ValueError("bridge key index must fit in one byte")
             if not 0 <= key_fun <= 0xFFFF:
                 raise ValueError("bridge key function must fit in two bytes")
+            if number and page_index == 0 and key_fun in NUMBER_FUNCTIONS:
+                copy["cmd"] = list(number_key_command(token, remote_slot))
+                tagged.append(copy)
+                continue
             copy["cmd"] = list(
                 BRIDGE_EVENT_MAGIC_V3
                 + bytes([profile_id & 0xFF])
@@ -196,7 +241,10 @@ NATIVE_DEVTYPE = {
     "LOCK_ULTRA_2": 0x00119FB8, "VISION_DEADBOLT": 0x00116908,
     "VISION_DEADBOLT_PRO": 0x00116909,
     "SWITCH": 0x3C, "SWITCH_1PM": 0x3C, "SWITCH_1PLUS": 0x3B,
-    "PLUG_EU": 0x3F, "GARAGE_DOOR": 0x3E, "TRV": 0x00113640,
+    # TRV: getDeviceTypeCmd writes [244] for the remote (the four-byte 0x00113640 is
+    # getBytesWithCode, which the V48 firmware refuses). 0xF4 is the only type the DSP router
+    # opens as the number screen (view type 3).
+    "PLUG_EU": 0x3F, "GARAGE_DOOR": 0x3E, "TRV": 0xF4,
 }
 
 
@@ -295,7 +343,7 @@ NATIVE_PROFILE_LAYOUTS: dict[str, dict] = {
     "SWITCH": {"id": 14, "pages": {0: _page((TAG["ON"], 5), (TAG["OFF"], 6))}},
     "GARAGE_DOOR": {"id": 15, "pages": {0: _page((TAG["ON"], 5), (TAG["OFF"], 6))}},
     "VACUUM": {"id": 17, "pages": {0: _page((TAG["ON"], 5), (TAG["OFF"], 6))}},
-    "TRV": {"id": 16, "control_mode": 6, "pages": {0: _page(
+    "TRV": {"id": 16, "control_mode": 6, "number": True, "pages": {0: _page(
         (TAG["ON"], 5), (TAG["OFF"], 6), (TAG["UP"], 60), (TAG["DOWN"], 61),
         (TAG["VOLADD"], 60), (TAG["VOLDEL"], 61),
         (TAG["CHUP"], 60), (TAG["CHDOWN"], 61))}},
@@ -309,6 +357,7 @@ NATIVE_PROFILE_ARTWORK = {
     "BOT": 0x13, "FAN": 0x09, "ROLLER_SHADE": 0x22,
     "AIR_PURIFIER": 0x2F, "HUMIDIFIER": 0x0B,
     "LOCK": 0x21, "SWITCH": 0x13, "GARAGE_DOOR": 0x2E, "VACUUM": 0x10,
+    "TRV": 0x30,
 }
 
 # V48 artwork table at 0x20047150, indexed by the wire icon byte.
@@ -470,13 +519,15 @@ def native_type_metadata(type_name: str) -> dict:
     if not profile_name:
         raise ValueError(f"Unsupported native remote type: {type_name}")
     control_mode = int(NATIVE_PROFILE_LAYOUTS[profile_name].get("control_mode", 0))
-    icon_name = "switch" if name == "TRV" else "device"
+    icon_name = "device"
     icon_code = ICON[icon_name]
     return {"value": name, "profile": profile_name,
             "title": NATIVE_DEVICE_TITLES.get(name, NATIVE_PROFILE_TITLES[profile_name]),
             "device_type": name, "control_mode": control_mode,
             "icon_name": icon_name, "icon_code": icon_code,
-            "artwork_id": native_artwork_id(NATIVE_DEVTYPE[name], icon_code, control_mode)}
+            "artwork_id": native_artwork_id(NATIVE_DEVTYPE[name], icon_code, control_mode),
+            # Its screen is the number page (Thermostat): ON, + and - send a number to HA.
+            "number": bool(NATIVE_PROFILE_LAYOUTS[profile_name].get("number"))}
 
 
 def native_type_options() -> list[dict]:
@@ -564,7 +615,8 @@ def native_profile_metadata(profile_name: str) -> dict:
         "value": profile_name,
         "title": NATIVE_PROFILE_TITLES.get(profile_name, profile_name.replace("_", " ").title()),
         "control_mode": int(profile.get("control_mode", 0)),
-        "artwork_id": NATIVE_PROFILE_ARTWORK.get(profile_name, 0x13 if profile_name == "TRV" else 0),
+        "artwork_id": NATIVE_PROFILE_ARTWORK.get(profile_name, 0),
+        "number": bool(profile.get("number")),
         "pages": [0, *(item["index"] for item in subpages)],
         # Native key records use shared physical indexes. The profile provides their defaults.
         "main_positions": sorted(NATIVE_MAIN_POSITIONS),
@@ -908,8 +960,9 @@ def build_native_bind_sequence(
     icon_name: str = "strip",
     control_mode: int = 0,
     event_remote_id: str | None = None,
+    comm_key: tuple[int, bytes] | None = None,
 ) -> tuple[tuple[str, bytes], ...]:
-    """Return every Native page for a Bridge remote."""
+    """Return every Native page for a Bridge remote, and a number tile's key."""
     pages = build_native_pages(
         device_type_name=device_type_name,
         remote_index=remote_index,
@@ -930,7 +983,10 @@ def build_native_bind_sequence(
         else:
             stage = f"bind_page_{page_index}"
         page_stages.append((stage, page))
-    return tuple(page_stages)
+    return _with_comm_key(
+        tuple(page_stages), number=bool(NATIVE_PROFILE_LAYOUTS[profile_name].get("number")),
+        comm_key=comm_key, device_id=device_id,
+    )
 
 
 def device_type_bytes(device_type: int | bytes | bytearray) -> bytes:
@@ -1767,6 +1823,7 @@ def build_native_pages(
             keys=_tag_bridge_keys(
                 keys, remote_id=event_remote_id, remote_slot=remote_index,
                 page_index=page_index, profile_id=int(profile["id"]),
+                number=bool(profile.get("number")),
             ),
             page_index=page_index,
         ))
@@ -1813,7 +1870,7 @@ def build_custom_native_pages(
     def page_keys(page_index, keys):
         tagged = _tag_bridge_keys(
             keys, remote_id=event_remote_id, remote_slot=remote_index,
-            page_index=page_index, profile_id=0xFE,
+            page_index=page_index, profile_id=0xFE, number=bool(profile.get("number")),
         )
         for key in tagged:
             glyph = glyphs.get(f"p{page_index}_k{key['keyIndex']}")
@@ -1853,8 +1910,11 @@ def build_custom_native_bind_sequence(
     device_type_name: str | None = None,
     glyphs: dict[str, int] | None = None,
     icon_only: dict[str, int] | None = None,
+    comm_key: tuple[int, bytes] | None = None,
 ) -> tuple[tuple[str, bytes], ...]:
     """Return all pages for an editable Native Bridge remote."""
+    profile_name = NATIVE_PROFILE_ALIASES.get(template.upper(), template.upper())
+    number = bool(NATIVE_PROFILE_LAYOUTS.get(profile_name, {}).get("number"))
     pages = build_custom_native_pages(
         remote_index=remote_index,
         name=name,
@@ -1869,7 +1929,27 @@ def build_custom_native_bind_sequence(
         glyphs=glyphs,
         icon_only=icon_only,
     )
-    return tuple((f"bind_page_{page_index}", command) for page_index, command in pages)
+    return _with_comm_key(
+        tuple((f"bind_page_{page_index}", command) for page_index, command in pages),
+        number=number, comm_key=comm_key, device_id=device_id,
+    )
+
+
+def _with_comm_key(
+    stages: tuple[tuple[str, bytes], ...], *, number: bool,
+    comm_key: tuple[int, bytes] | None, device_id: str,
+) -> tuple[tuple[str, bytes], ...]:
+    """Give a number tile's address its communication key after its pages.
+
+    The remote sends the number only to an address it holds a key for, and deleting the row
+    (every rewrite does) clears that address's key (ARM c724), so each bind gives it again.
+    """
+    if not number or comm_key is None:
+        return stages
+    key_id, key = comm_key
+    return (*stages,
+            ("number_key", build_comm_key(key_id, key)),
+            ("number_key_address", build_comm_key_address(key_id, device_id)))
 
 
 def devtype_byte(device_type_name: str) -> int:

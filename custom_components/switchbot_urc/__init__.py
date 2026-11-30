@@ -364,6 +364,8 @@ def _register_binding_dispatcher(hass: HomeAssistant) -> None:
                     "button_page": event_data.get("button_page"),
                     "button_index": event_data.get("button_index"),
                     "button_function": event_data.get("button_function"),
+                    # The number a number screen (TRV) sent, for example 21.0.
+                    "value": event_data.get("value"),
                     "event_data": dict(event_data),
                 },
                 context=event.context,

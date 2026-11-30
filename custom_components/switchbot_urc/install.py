@@ -153,9 +153,14 @@ async def delete_and_verify(
 
 
 async def restore_managed_after_sync(
-    client: Any, *, remotes: list[dict[str, Any]], targets: list[dict[str, Any]]
+    client: Any, *, remotes: list[dict[str, Any]], targets: list[dict[str, Any]],
+    comm_key_of: Any = None,
 ) -> list:
-    """Recreate locally managed HID/native entries if a full IR sync removed them."""
+    """Recreate locally managed HID/native entries if a full IR sync removed them.
+
+    `comm_key_of(remote)` gives a number tile's communication key, which the remote lost with
+    the row and gets again with the pages.
+    """
     raw = await client.query(0x07)
     if not raw:
         raise RuntimeError("post-sync device table timeout")
@@ -217,6 +222,7 @@ async def restore_managed_after_sync(
                     control_mode=appearance["control_mode"],
                     device_type_name=device_type,
                     glyphs=custom_layout.get("glyphs"),
+                    comm_key=comm_key_of(remote) if comm_key_of else None,
                 )
             else:
                 stages = commands.build_native_bind_sequence(
@@ -227,6 +233,7 @@ async def restore_managed_after_sync(
                     icon_name=native_icon,
                     control_mode=appearance["control_mode"],
                     event_remote_id=remote.get("remote_id"),
+                    comm_key=comm_key_of(remote) if comm_key_of else None,
                 )
             responses = await client.send_command_sequence(
                 tuple(command for _stage, command in stages), timeout=35.0, timeout_retries=3,
@@ -310,6 +317,7 @@ async def install_ir_profile(
     icon_name: str | None = None,
     icon_code: int | None = None,
     observe_table: Any = None,
+    comm_key_of: Any = None,
 ) -> tuple[dict[str, str], int | None, dict[str, Any] | None]:
     """Install any profile exposing the IrProfile protocol.
 
@@ -397,7 +405,8 @@ async def install_ir_profile(
         if errors:
             return errors, None, None
 
-        final_table = await restore_managed_after_sync(client, remotes=remotes, targets=targets)
+        final_table = await restore_managed_after_sync(
+            client, remotes=remotes, targets=targets, comm_key_of=comm_key_of)
         if observe_table is not None:
             observe_table(final_table)
         record = {

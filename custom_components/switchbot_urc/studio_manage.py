@@ -21,6 +21,7 @@ from homeassistant.components import bluetooth, websocket_api
 
 from . import commands as c
 from . import install
+from . import number_keys
 from . import physical_layout
 from .catalog import DEFAULT_BUTTONS, DEVICE_TYPES, ICON_CHOICES, ICONS, buttons_for
 from .client import UrcResponseDecodeError
@@ -307,6 +308,7 @@ async def _recreate_remote(hass, connection, msg):
                 targets=targets.all_targets(entry),
                 icon_name=requested_icon,
                 icon_code=(previous_icon_code if requested_icon is None else None),
+                comm_key_of=number_keys.key_of,
             )
             if errors or record is None:
                 raise ValueError("; ".join(errors.values()) or "the rebuild failed")
@@ -432,6 +434,7 @@ async def _recreate_remote(hass, connection, msg):
                     device_type_name=device_type_name,
                     glyphs=custom_layout.get("glyphs"),
                     icon_only=custom_layout.get("icon_only"),
+                    comm_key=number_keys.key_of(managed),
                 )
             else:
                 stages = c.build_native_bind_sequence(
@@ -442,6 +445,7 @@ async def _recreate_remote(hass, connection, msg):
                     icon_name=native_icon,
                     control_mode=native_mode or 0,
                     event_remote_id=managed.get("remote_id"),
+                    comm_key=number_keys.key_of(managed),
                 )
             if item.get("physical"):
                 # V48 clears the address's target key when deleting the row (ARM c724).
@@ -492,6 +496,12 @@ async def _recreate_remote(hass, connection, msg):
                     remote.pop("icon_variant_backup_packet", None)
                     remote.pop("washer_artwork_backup_packet", None)
             _save_remotes(hass, entry, remotes)
+            # A Thermostat's key went with the old row and came back with the pages; the bridge
+            # serving its (possibly new) address gets it too, and a moved tile's old address
+            # loses it.
+            await number_keys.tell_bridge(hass, managed, device_id)
+            if moved_from:
+                await number_keys.forget_on_bridge(hass, managed, moved_from)
             connection.send_result(msg["id"], {
                 "slot": slot, "kind": "native",
                 "address": device_id, "moved_from": moved_from,

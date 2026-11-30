@@ -18,6 +18,7 @@ from homeassistant.helpers.script import async_validate_actions_config
 
 from . import commands
 from . import device_settings
+from . import number_keys
 from .catalog import ICONS
 from .bindings import (
     LIGHT_MAPPING_DEFAULTS,
@@ -50,7 +51,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PANEL_URL = "switchbot-urc"
 STATIC_URL = "/switchbot_urc_static"
-FRONTEND_VERSION = "0.54.0"
+FRONTEND_VERSION = "0.54.1"
 
 
 def _entry(hass: HomeAssistant, entry_id: str) -> ConfigEntry | None:
@@ -104,8 +105,9 @@ def _button_record(
     position: str,
     label: str,
     binding: dict[str, Any] | None,
+    button_id: str | None = None,
 ) -> dict[str, Any]:
-    button_id = f"p{page}_k{index}"
+    button_id = button_id or f"p{page}_k{index}"
     event_data = {
         "remote_id": remote_id,
         "remote_slot": remote_slot,
@@ -134,7 +136,31 @@ def _button_record(
 
 
 def _remote_pages(remote: dict[str, Any], binding: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Return a frontend-safe description of every actionable remote page."""
+    """Return a frontend-safe description of every actionable remote page.
+
+    On a number screen (TRV) ON, + and - do not report their own press: each sends the number
+    it shows, as one `number` event. So all three keys stand for that one Number binding.
+    """
+    pages = _layout_pages(remote, binding)
+    if not number_keys.is_number_remote(remote):
+        return pages
+    for page in pages:
+        if page["index"] != 0:
+            continue
+        page["buttons"] = [
+            _button_record(
+                remote_id=button["remote_id"], remote_slot=button["remote_slot"], page=0,
+                index=button["button_index"], function=button["button_function"],
+                position=button["position"], label="Number", binding=binding,
+                button_id="number",
+            ) if button["button_function"] in commands.NUMBER_FUNCTIONS else button
+            for button in page["buttons"]
+        ]
+    return pages
+
+
+def _layout_pages(remote: dict[str, Any], binding: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Every actionable page of a remote, from its layout."""
     remote_id = studio_physical.remote_identity(remote)
     remote_slot = remote.get("index") if isinstance(remote.get("index"), int) else None
     result: list[dict[str, Any]] = []

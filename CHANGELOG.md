@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.54.1
+
+- New Bridge remote type **Thermostat** with the remote's number screen. ON, + and − send the number on the screen (5–35, in steps of 1) to Home Assistant, where the **Number** button of the remote runs its actions with it as `{{ value }}`, for example to set a thermostat's target temperature. OFF is an ordinary button.
+- In **Add a remote → Bridge remote**, the Thermostat card carries a **Number** badge, and its tooltip says that ON, + and − send the number (temperature) to Home Assistant.
+- The remote sends that number only to a Bridge address it holds a key for, encrypted. Studio gives each Thermostat remote its own key when it writes the remote (and again on every rewrite, move or restore) and gives the same key to the Bridge; deleting or moving the remote removes it from the Bridge. Other remotes stay unencrypted.
+- Thermostat was listed before with a type the remote refuses; it now uses the type the SwitchBot app writes for it (0xF4), the only one the remote shows as a number screen, with its own picture.
+- Needs **SwitchBot URC Bridge 0.53.8**.
+
 ## 0.54.0
 
 Everything since 0.53.0, in short.

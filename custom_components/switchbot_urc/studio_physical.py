@@ -13,6 +13,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from . import bindings as binding_utils
 from . import commands as c
+from . import number_keys
 from . import physical_layout as physical
 from . import targets
 from .const import DOMAIN
@@ -557,6 +558,13 @@ async def ws_physical_apply(hass, connection, msg):
                 layout = physical.native_layout(draft)
                 selected_type = c.native_type_metadata(layout["native_type"])
                 new_slot = len(table) if recovering_native else slot
+                # A tile that becomes a Thermostat here gets its key now; one that already is
+                # keeps it, and so does one that stops being one (the remote still holds it).
+                number_key = number_keys.key_of(remote) or (
+                    number_keys.new_key(list(entry.options.get("remotes", [])))
+                    if number_keys.is_number_remote({
+                        "device_type": selected_type["device_type"], "custom_layout": layout})
+                    else None)
                 bind = c.build_custom_native_bind_sequence(
                     remote_index=new_slot, name=remote["name"],
                     device_id=bound_address, icon_name=layout["icon_name"],
@@ -567,6 +575,7 @@ async def ws_physical_apply(hass, connection, msg):
                     device_type_name=selected_type["device_type"],
                     glyphs=layout["glyphs"],
                     icon_only=layout["icon_only"],
+                    comm_key=number_key,
                 )
                 stages = [(name, packet, frozenset({1})) for name, packet in bind]
                 if not recovering_native:
@@ -579,7 +588,8 @@ async def ws_physical_apply(hass, connection, msg):
                         ), frozenset({1}))
                         for page, index in physical.removed_native_keys(previous_layout, draft)
                     )
-                pages = [packet for _, packet in bind]
+                # Only the page writes: a number tile's key commands are not pages.
+                pages = [packet for name, packet in bind if name.startswith("bind_")]
                 stored_changes = {"device_type": selected_type["device_type"],
                                   "custom_layout": layout,
                                   "native_type": layout["native_type"],
@@ -589,7 +599,8 @@ async def ws_physical_apply(hass, connection, msg):
                                   "icon_code": c.ICON[layout["icon_name"]],
                                   "floor_lamp_test_applied": False,
                                   "native_appearance_readback": None,
-                                  "icon_variant_backup_packet": None}
+                                  "icon_variant_backup_packet": None,
+                                  **number_keys.key_fields(number_key)}
                 previous = physical.native_appearance(remote)
                 verify_appearance = (
                     c.NATIVE_DEVTYPE[selected_type["device_type"]], layout["control_mode"],
@@ -652,6 +663,8 @@ async def ws_physical_apply(hass, connection, msg):
                     physical_status=status, **stored_changes)
             _migrate_button_actions(hass, entry, identity, identity_migrations,
                                     msg.get("identity_removals", []))
+            if draft["kind"] == "native":
+                await number_keys.tell_bridge(hass, {**remote, **stored_changes}, bound_address)
             from .studio import _serialize_entry
 
             entry, updated = resolve(hass, msg)

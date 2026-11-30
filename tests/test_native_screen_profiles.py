@@ -313,8 +313,8 @@ def test_every_native_type_choice_has_firmware_artwork_mapping():
         metadata = c.native_profile_metadata(profile_name)
         assert metadata["artwork_id"] is not None, profile_name
 
-    # TRV artwork uses wire icon 6 from the firmware illustration table.
-    assert c.native_profile_metadata("TRV")["artwork_id"] == 0x13
+    # TRV is device type 0xF4, whose own V48 artwork (DEVICE_ARTWORK) is 0x30.
+    assert c.native_profile_metadata("TRV")["artwork_id"] == 0x30 == c.DEVICE_ARTWORK[0xF4]
 
 
 def test_native_picker_matches_v48_artwork_tables():

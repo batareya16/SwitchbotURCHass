@@ -28,6 +28,7 @@ from homeassistant.helpers.script import async_validate_actions_config
 from . import commands
 from . import device_settings
 from . import install
+from . import number_keys
 from . import targets
 from .bindings import (
     ACTION_LABELS,
@@ -430,6 +431,7 @@ class UrcOptionsFlow(OptionsFlow):
             client,
             remotes=self.options.get("remotes", []),
             targets=targets.all_targets(self._entry),
+            comm_key_of=number_keys.key_of,
         )
 
     @staticmethod
@@ -1570,6 +1572,7 @@ class UrcOptionsFlow(OptionsFlow):
             remotes=self.options.get("remotes", []),
             targets=targets.all_targets(self._entry),
             status=_status,
+            comm_key_of=number_keys.key_of,
         )
         if errors or record is None:
             return errors, remote_index
@@ -2186,6 +2189,11 @@ class UrcOptionsFlow(OptionsFlow):
                         raise RuntimeError("native target MAC is already installed")
                     remote_index = len(entries)
                     custom_layout = user_input.get("_custom_layout")
+                    number_key = number_keys.new_key(self.options["remotes"]) if (
+                        number_keys.is_number_remote({
+                            "device_type": user_input["device_type"],
+                            "custom_layout": custom_layout,
+                        })) else None
                     if custom_layout:
                         stages = commands.build_custom_native_bind_sequence(
                             remote_index=remote_index,
@@ -2200,6 +2208,7 @@ class UrcOptionsFlow(OptionsFlow):
                                 int(page): list(actions)
                                 for page, actions in custom_layout["pages"].items()
                             },
+                            comm_key=number_key,
                         )
                     else:
                         stages = commands.build_native_bind_sequence(
@@ -2213,6 +2222,7 @@ class UrcOptionsFlow(OptionsFlow):
                             # but then does not connect to the target on button presses.
                             control_mode=0,
                             event_remote_id=event_remote_id,
+                            comm_key=number_key,
                         )
                     responses = await client.send_command_sequence(
                         tuple(plaintext for _, plaintext in stages),
@@ -2262,10 +2272,12 @@ class UrcOptionsFlow(OptionsFlow):
                             "physical_device_id": user_input["device_id"],
                             "remote_id": event_remote_id,
                             "buttons": [],
+                            **number_keys.key_fields(number_key),
                         }
                     if user_input.get("_custom_layout"):
                         stored_remote["custom_layout"] = user_input["_custom_layout"]
                     self.options["remotes"].append(stored_remote)
+                    await number_keys.tell_bridge(self.hass, stored_remote, logical_device_id)
                     self.options["native_device_id"] = user_input["device_id"]
                     targets.remember_target(self.hass, self._entry, {
                         "name": user_input["name"],
