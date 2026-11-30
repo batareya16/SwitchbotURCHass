@@ -1813,7 +1813,7 @@ test('a curtain A–D key is set by its position and explains {{ value }}', () =
   instance._draftKey = () => ({page: instance._physical.pages[0], key});
   const html = instance._renderKeyEditor(button);
   assert.match(html, /data-position-key value="10"/);
-  assert.match(html, /0 is open, 100 closed/);
+  assert.match(html, /90% open\.\s+SwitchBot counts 0 as open and 100 as closed/);
   instance._status = () => ['none', 'No action'];
   instance._canTest = () => false;
   instance._renderKeyEditor = () => '';
@@ -1902,4 +1902,22 @@ test('A–D draw what the remote draws: tilt pictures with percentages, a ring f
   assert.equal(context.tiltLabel(1610), 10);
   assert.equal(context.tiltLabel(1740), 40);
   assert.equal(context.tiltLabel(1500), null);
+});
+
+test('a tilt position is described in words with what the remote shows', () => {
+  assert.match(context.tiltDescription(93), /tilted up, almost closed: 14% open\. The remote shows ↑ 14%/);
+  assert.match(context.tiltDescription(25), /tilted down, half open: 50% open\. The remote shows ↓ 50%/);
+  assert.match(context.tiltDescription(50), /fully open/);
+  assert.match(context.tiltDescription(0), /closed, tilted down/);
+  const instance = panel();
+  const key = {index: 0, transport: 'native', function: 1614};
+  instance._physical = {kind: 'native', template: 'BLIND_TILT', pages: [{index: 0, buttons: [key]}]};
+  instance._layoutProfile = () => ({main_positions: [0, 1, 2, 3], main_keys: []});
+  instance._renderGlyphPicker = () => '';
+  instance._pageControl = () => '';
+  instance._draftKey = () => ({page: instance._physical.pages[0], key});
+  const html = instance._renderKeyEditor({button_id: 'p0_k0', button_page: 0, button_index: 0, button_function: 1614});
+  assert.match(html, /data-position-key value="93"/);
+  assert.match(html, /almost closed: 14% open/);
+  assert.match(instance._renderPositionHint({button_page: 0, button_index: 0}), /moves the slats to 93/);
 });

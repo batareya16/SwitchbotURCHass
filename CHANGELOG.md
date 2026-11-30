@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.54.8
+
+- The position of a tilt blind's A–D key is explained in words under **Moves to position**, with what the remote writes on the key: 93, for example, is "slats tilted up, almost closed: 14% open; the remote shows ↑ 14%". SwitchBot counts 0 as closed down, 50 as open and 100 as closed up, while the remote labels a key with its arrow and how far the slats are open, which made the two look reversed. Curtain and roller-shade keys say how open they are too.
+- The Bridge add-on is unchanged in this release (0.53.10 is the latest).
+
 ## 0.54.7
 
 - Studio's picture of the remote now draws the A–D keys of a tilt blind as the remote does: the tilt-up or tilt-down picture with the percentage the firmware writes on it (exported from the firmware, which keeps these two pictures outside its icon table). A key whose function has no picture of its own, such as a curtain position, shows the ring the remote shows. Before, these keys showed only their letter.

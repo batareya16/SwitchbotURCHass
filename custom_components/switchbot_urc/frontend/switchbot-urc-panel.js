@@ -482,6 +482,29 @@ function tiltLabel(fn) {
   if (fn > 1700 && fn <= 1799) return fn - 1700;
   return null;
 }
+// What a tilt position means, in words, with what the remote writes on the key.
+function tiltDescription(position) {
+  if (position === 50) return "Slats fully open (the middle of SwitchBot's 0–100).";
+  if (position === 0) return "Slats closed, tilted down. The remote shows the down arrow on this key.";
+  if (position === 100) return "Slats closed, tilted up. The remote shows the up arrow on this key.";
+  const up = position > 50;
+  const open = up ? 2 * (100 - position) : 2 * position;
+  const nearly = open <= 30 ? "almost closed" : open >= 70 ? "almost open" : "half open";
+  return `Slats tilted ${up ? "up" : "down"}, ${nearly}: ${open}% open. The remote shows ${up ? "↑" : "↓"} ${open}% on this key.
+    (SwitchBot counts 0 as closed down, 50 as open, 100 as closed up.)`;
+}
+// A tilt key as the remote labels it: the slats' direction and how far they are open (100 open).
+function tiltOpening(fn) {
+  if (fn === 1500) return {direction: "up", open: 100};
+  if (fn >= 1600 && fn < 1700) return {direction: "up", open: fn - 1600};
+  if (fn >= 1700 && fn < 1800) return {direction: "down", open: fn - 1700};
+  return null;
+}
+function tiltFunction(direction, open) {
+  const even = Math.min(100, Math.max(0, Math.round(open / 2) * 2));
+  if (even >= 100) return 1500;
+  return (direction === "down" ? 1700 : 1600) + even;
+}
 function positionFunction(profile, position) {
   if (profile === "BLIND_TILT") {
     if (position === 50) return 1500;
@@ -4280,15 +4303,17 @@ class SwitchBotUrcPanel extends HTMLElement {
       const template = String(this._physical.template || "").toUpperCase();
       const position = POSITION_PROFILES.has(template) ? positionValue(key.function) : null;
       const canBePosition = position === null && POSITION_PROFILES.has(template) && !page.index && key.index < 4;
+      const tilt = template === "BLIND_TILT" ? tiltOpening(key.function) : null;
       const positionField = canBePosition ? `<div class="key-actions">
         <button class="secondary compact" id="makePositionKey">Make it a position key</button></div>`
-        : position === null ? "" : `<div class="action-box key-editor position-key">
+        : position === null ? ""
+        : `<div class="action-box key-editor position-key">
         <label>Moves to position<span class="position-input"><input type="number" min="0" max="100" step="1"
           data-position-key value="${position}" inputmode="numeric">%</span></label>
-        <p class="small">${template === "BLIND_TILT"
-          ? "As SwitchBot counts the tilt: 50 is open, 0 closed down, 100 closed up."
-          : "As SwitchBot counts it: 0 is open, 100 closed."}
-          A press sends this number to Home Assistant as <code>{{ value }}</code>.</p></div>`;
+        <p class="small">${tilt ? tiltDescription(position)
+          : `${position === 0 ? "Fully open." : position === 100 ? "Fully closed." : `${100 - position}% open.`}
+            SwitchBot counts 0 as open and 100 as closed.`}
+          A press sends ${position} to Home Assistant as <code>{{ value }}</code>.</p></div>`;
       const stockKey = this._layoutProfile()
         ?.main_keys?.some((slot) => slot.index === key.index && slot.actionable);
       const canClear = !linkedPage && (key.index < 4 || !stockKey);
@@ -4890,6 +4915,12 @@ class SwitchBotUrcPanel extends HTMLElement {
         ? "Choose <b>Make it a position key</b>" : "Choose <b>Assign an action</b>"}, then set
         <b>Moves to position</b> (0–100, as SwitchBot counts it: ${count}) and save. A press runs
         this key's actions with that position as <code>{{ value }}</code>.</span></div>`;
+    }
+    if (tilt) {
+      return `<div class="explanation number-hint"><b>This key moves the slats to ${position}.</b><span>${tiltDescription(position)}
+        Change it in <b>Moves to position</b> below. A press runs the actions under Custom actions with
+        <code>{{ value }}</code> = ${position}; for SwitchBot blinds in Home Assistant: <b>Cover: Set tilt position</b>
+        with <code>{{ value }}</code>.</span></div>`;
     }
     return `<div class="explanation number-hint"><b>This key moves to position ${position}.</b><span>Change it in
       <b>Moves to position</b> below (0–100, as SwitchBot counts it: ${count}). A press runs the actions under
