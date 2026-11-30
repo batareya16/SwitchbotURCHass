@@ -82,6 +82,28 @@ NUMBER_FUNCTIONS = frozenset({5, 60, 61})
 NUMBER_LOWER, NUMBER_UPPER, NUMBER_STEP = 5.0, 35.0, 1.0
 
 
+def number_range(value: dict | None) -> tuple[float, float, float]:
+    """A number screen's (min, max, step), checked against what its metadata can hold.
+
+    The firmware keeps them in tenths: the bounds as 16-bit values (0.0-6553.5) and the step as
+    one byte (0.1-25.5). `value` is a layout's `number_range`; without one, the app's TRV range.
+    """
+    if not value:
+        return NUMBER_LOWER, NUMBER_UPPER, NUMBER_STEP
+    try:
+        lower, upper, step = (float(value[name]) for name in ("min", "max", "step"))
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Enter a minimum, a maximum and a step") from None
+    tenths = [round(number * 10) for number in (lower, upper, step)]
+    if any(abs(number * 10 - tenth) > 1e-6 for number, tenth in zip((lower, upper, step), tenths)):
+        raise ValueError("Use at most one decimal place")
+    if not 0 <= tenths[0] < tenths[1] <= 0xFFFF:
+        raise ValueError("The maximum must be above the minimum, both from 0 to 6553.5")
+    if not 1 <= tenths[2] <= 0xFF:
+        raise ValueError("The step must be from 0.1 to 25.5")
+    return tenths[0] / 10, tenths[1] / 10, tenths[2] / 10
+
+
 def number_key_command(
     token: bytes, slot: int, *, lower: float = NUMBER_LOWER, upper: float = NUMBER_UPPER,
     step: float = NUMBER_STEP,
@@ -126,6 +148,7 @@ def native_logical_device_id(physical_device_id: str, remote_id: str) -> str:
 def _tag_bridge_keys(
     keys: list[dict], *, remote_id: str | None, remote_slot: int | None,
     page_index: int, profile_id: int = 0, number: bool = False,
+    number_range_value: dict | None = None,
 ) -> list[dict]:
     """Replace target commands with a compact, profile-independent bridge event.
 
@@ -156,7 +179,9 @@ def _tag_bridge_keys(
             if not 0 <= key_fun <= 0xFFFF:
                 raise ValueError("bridge key function must fit in two bytes")
             if number and page_index == 0 and key_fun in NUMBER_FUNCTIONS:
-                copy["cmd"] = list(number_key_command(token, remote_slot))
+                lower, upper, step = number_range(number_range_value)
+                copy["cmd"] = list(number_key_command(
+                    token, remote_slot, lower=lower, upper=upper, step=step))
                 tagged.append(copy)
                 continue
             copy["cmd"] = list(
@@ -424,7 +449,7 @@ NATIVE_DEVICE_TITLES = {
     "AIR_PURIFIER_US": "Air purifier US", "AIR_PURIFIER_JP": "Air purifier Japan",
     "AIR_PURIFIER_US_PRO": "Air purifier US Pro", "AIR_PURIFIER_JP_PRO": "Air purifier Japan Pro",
     "HUMIDIFIER_2": "Humidifier 2", "LOCK_LITE": "Lock Lite", "LOCK_PRO": "Lock Pro",
-    "SWITCH_1PM": "Switch 1PM", "SWITCH_1PLUS": "Switch 1 Plus", "PLUG_EU": "EU outlet",
+    "SWITCH_1PM": "Switch 1PM", "SWITCH_1PLUS": "Switch 1 Plus", "PLUG_EU": "Unknown",  # the app's EU plug code 0x3F: V48 has no picture for it
     "VACUUM_S1_MINI": "Vacuum S1 Mini", "VACUUM_S1_MINI_PRO": "Vacuum S1 Mini Pro",
     "VACUUM_K20": "Vacuum K20", "VACUUM_K20_PRO": "Vacuum K20 Pro",
 }
@@ -574,13 +599,19 @@ def native_type_twins() -> dict[str, str]:
     return twins
 
 
+# Kept for tiles already on a remote, not offered for new ones: Candle lamp is the Bulb screen
+# (same type byte and picture) with fewer keys, and Button bot without a mode is a Studio-only
+# variant of the bot, which the app always writes as Press (1) or Switch (2).
+NATIVE_TYPES_NOT_OFFERED = frozenset({"CANDLE", "BOT"})
+
+
 def native_type_picker_options() -> list[dict]:
     """List distinct types that fit the V48 local page write."""
     twins = native_type_twins()
     options = []
     for item in native_type_options():
         name = item["value"]
-        if (name in NATIVE_TYPE_EQUIVALENTS or name in twins
+        if (name in NATIVE_TYPE_EQUIVALENTS or name in twins or name in NATIVE_TYPES_NOT_OFFERED
                 or not native_device_type_supported(item["device_type"])):
             continue
         merged = [alias for alias, canonical in twins.items() if canonical == name]
@@ -730,6 +761,42 @@ def custom_action_label(name: str) -> str:
         name, name.replace("_", " ").title()
     )
     return f"{category} · {display_name}"
+
+
+# Position keys of curtains, roller shades and tilt blinds (the app's CurtainKeyHandler,
+# RollerShadeKeyHandler, BlindTiltKeyHandler): the key's function is the position it moves to,
+# 0-100 as SwitchBot counts it. Curtains and roller shades: 1300 + position (0 open, 100 closed).
+# Tilt blinds: 1500 is 50 (slats open), 1600 + 2 * (100 - position) above it, 1700 + 2 * position
+# below it (0 and 100 are closed down and up).
+CURTAIN_POSITION_BASE = 1300
+TILT_OPEN, TILT_UP_BASE, TILT_DOWN_BASE = 1500, 1600, 1700
+
+
+def position_value(function: int | None) -> int | None:
+    """The position a curtain, roller shade or tilt-blind key moves to, or None for other keys."""
+    if type(function) is not int:
+        return None
+    if CURTAIN_POSITION_BASE <= function <= CURTAIN_POSITION_BASE + 100:
+        return function - CURTAIN_POSITION_BASE
+    if function == TILT_OPEN:
+        return 50
+    if TILT_UP_BASE <= function < TILT_DOWN_BASE and (function - TILT_UP_BASE) % 2 == 0:
+        return 100 - (function - TILT_UP_BASE) // 2
+    if TILT_DOWN_BASE <= function < TILT_DOWN_BASE + 100 and (function - TILT_DOWN_BASE) % 2 == 0:
+        return (function - TILT_DOWN_BASE) // 2
+    return None
+
+
+def position_function(profile: str, position: int) -> int:
+    """The key function that moves a curtain, roller shade or tilt blind to `position` (0-100)."""
+    if type(position) is not int or not 0 <= position <= 100:
+        raise ValueError("A position is a whole number from 0 to 100")
+    if profile == "BLIND_TILT":
+        if position == 50:
+            return TILT_OPEN
+        return (TILT_UP_BASE + 2 * (100 - position) if position > 50
+                else TILT_DOWN_BASE + 2 * position)
+    return CURTAIN_POSITION_BASE + position
 
 
 def custom_action_function(name: str) -> int:
@@ -1857,6 +1924,7 @@ def build_custom_native_pages(
     device_type_name: str | None = None,
     glyphs: dict[str, int] | None = None,
     icon_only: dict[str, int] | None = None,
+    number_range: dict | None = None,
 ) -> tuple[tuple[int, bytes], ...]:
     """Build editable pages while retaining the selected native screen profile."""
     template = NATIVE_PROFILE_ALIASES.get(template.upper(), template.upper())
@@ -1884,6 +1952,7 @@ def build_custom_native_pages(
         tagged = _tag_bridge_keys(
             keys, remote_id=event_remote_id, remote_slot=remote_index,
             page_index=page_index, profile_id=0xFE, number=bool(profile.get("number")),
+            number_range_value=number_range,
         )
         for key in tagged:
             glyph = glyphs.get(f"p{page_index}_k{key['keyIndex']}")
@@ -1924,6 +1993,7 @@ def build_custom_native_bind_sequence(
     glyphs: dict[str, int] | None = None,
     icon_only: dict[str, int] | None = None,
     comm_key: tuple[int, bytes] | None = None,
+    number_range: dict | None = None,
 ) -> tuple[tuple[str, bytes], ...]:
     """Return all pages for an editable Native Bridge remote."""
     profile_name = NATIVE_PROFILE_ALIASES.get(template.upper(), template.upper())
@@ -1941,6 +2011,7 @@ def build_custom_native_bind_sequence(
         device_type_name=device_type_name,
         glyphs=glyphs,
         icon_only=icon_only,
+        number_range=number_range,
     )
     return _with_comm_key(
         tuple((f"bind_page_{page_index}", command) for page_index, command in pages),

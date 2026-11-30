@@ -2208,6 +2208,7 @@ class UrcOptionsFlow(OptionsFlow):
                                 for page, actions in custom_layout["pages"].items()
                             },
                             comm_key=number_key,
+                            number_range=custom_layout.get("number_range"),
                         )
                     else:
                         stages = commands.build_native_bind_sequence(

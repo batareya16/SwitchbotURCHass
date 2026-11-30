@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.54.5
+
+- A Thermostat remote's range can be set: **Min**, **Max** and **Step** under the **Number** button (ON, + or −), saved with the layout. The remote keeps them in its keys and stops + and − at Min and Max; the step can be 0.1–25.5 and the bounds 0–6553.5. Before, every Thermostat used the app's 5–35 in steps of 1. The screen shows whole numbers and starts at 26 every time the remote is written.
+- The A–D keys of curtains, roller shades and tilt blinds can be set to any position: **Moves to position** (0–100) in the key's editor, written the way the SwitchBot app writes it. Before, Studio always wrote the same four positions (10, 30, 50 and 70 on curtains and roller shades).
+- A press of such a key gives its actions the position as `{{ value }}`, as SwitchBot counts it (curtains and roller shades: 0 open, 100 closed; tilt: 50 open). For a Home Assistant cover, which counts 100 as open, use `{{ 100 - value }}`. Keys already on the remote send it too, with no rewrite.
+- The Number button's hint is shorter: the notification example is gone.
+- The **Type** cards of Bridge remotes carry their names under the picture, like the Illustration choices.
+- **Candle lamp** and the plain **Button bot** are no longer offered: Candle lamp is the Bulb screen with fewer keys, and the app always writes a bot as **Press** or **Switch**. Tiles of these types already on a remote keep working and keep their type.
+- The **EU outlet** card is now called **Unknown**: it writes the code the app uses for the EU plug (0x3F), which this firmware does not know, so the remote draws its unknown-device picture. It works as an ON/OFF remote as before.
+- The Bridge add-on is unchanged in this release (0.53.10 is the latest).
+
 ## 0.54.4
 
 - Hovering a key on the remote, or reaching it with the keyboard, now outlines it in violet too, like the selected key. It was still light blue, the colour of **Quick bind**.

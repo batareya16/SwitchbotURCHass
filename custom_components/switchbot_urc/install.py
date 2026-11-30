@@ -231,6 +231,7 @@ async def restore_managed_after_sync(
                     device_type_name=device_type,
                     glyphs=custom_layout.get("glyphs"),
                     comm_key=comm_key_of(remote) if comm_key_of else None,
+                    number_range=custom_layout.get("number_range"),
                 )
             else:
                 stages = commands.build_native_bind_sequence(

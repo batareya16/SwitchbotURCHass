@@ -435,6 +435,7 @@ async def _recreate_remote(hass, connection, msg):
                     glyphs=custom_layout.get("glyphs"),
                     icon_only=custom_layout.get("icon_only"),
                     comm_key=number_keys.key_of(managed),
+                    number_range=custom_layout.get("number_range"),
                 )
             else:
                 stages = c.build_native_bind_sequence(
@@ -542,6 +543,7 @@ def _native_page_source_packets(remote: dict[str, Any], slot: int) -> list[bytes
                 control_mode=remote.get("control_mode"),
                 device_type_name=device_type_name,
                 glyphs=layout.get("glyphs"),
+                number_range=layout.get("number_range"),
                 icon_only=layout.get("icon_only"),
             )
         ]

@@ -177,3 +177,80 @@ def test_a_vacuum_written_with_its_old_byte_is_not_written_again_after_an_ir_syn
                 "remote_id": REMOTE_ID, "index": 0}]
     asyncio.run(install.restore_managed_after_sync(Client(), remotes=remotes, targets=[]))
     assert sent == []
+
+
+def test_the_range_is_checked_against_what_the_metadata_holds():
+    assert c.number_range(None) == (5.0, 35.0, 1.0)
+    assert c.number_range({"min": 16, "max": 28, "step": 0.5}) == (16.0, 28.0, 0.5)
+    import pytest
+    for bad in ({"min": 30, "max": 20, "step": 1}, {"min": -1, "max": 20, "step": 1},
+                {"min": 0, "max": 20, "step": 0}, {"min": 0, "max": 20, "step": 30},
+                {"min": 0, "max": 7000, "step": 1}, {"min": 0.25, "max": 20, "step": 1}, {"min": 0}):
+        with pytest.raises(ValueError):
+            c.number_range(bad)
+
+
+def test_a_chosen_range_reaches_the_keys_on_the_remote():
+    from test_studio_actions import _stub_homeassistant
+    _stub_homeassistant()
+    physical = load(INTEGRATION / "physical_layout.py")
+    remote = {"device_type": "TRV", "remote_id": REMOTE_ID, "device_id": ADDRESS.replace(":", "")}
+    draft = physical.draft_for(remote)
+    assert draft["number_range"] == {"min": 5.0, "max": 35.0, "step": 1.0}
+    draft["number_range"] = {"min": 16, "max": 28, "step": 0.5}
+    layout = physical.native_layout(physical.validate(remote, draft))
+    assert layout["number_range"] == {"min": 16.0, "max": 28.0, "step": 0.5}
+    stages = c.build_custom_native_bind_sequence(
+        remote_index=8, name="Heating", device_id=ADDRESS, icon_name="device",
+        event_remote_id=REMOTE_ID, main_buttons=layout["main_buttons"], page_buttons={},
+        template=layout["template"], device_type_name="TRV", number_range=layout["number_range"])
+    up = _records(stages[0][1])[c.TAG["UP"]][1]
+    # FF, value length 2 at offset 8, max 28.0 (0x0118), min 16.0 (0x00A0), step 0.5 (5)
+    assert _field_command(up)[:8] == bytes([0xFF, 0x02, 0x08, 0x01, 0x18, 0x00, 0xA0, 0x05])
+    # a saved range comes back with the remote
+    assert physical.draft_for({**remote, "custom_layout": layout})["number_range"] == layout["number_range"]
+
+
+def test_only_a_thermostat_takes_a_range():
+    from test_studio_actions import _stub_homeassistant
+    _stub_homeassistant()
+    physical = load(INTEGRATION / "physical_layout.py")
+    remote = {"device_type": "STRIP", "remote_id": REMOTE_ID, "device_id": ADDRESS.replace(":", "")}
+    draft = physical.draft_for(remote)
+    assert "number_range" not in draft
+    draft["number_range"] = {"min": 1, "max": 2, "step": 1}
+    assert "number_range" not in physical.validate(remote, draft)
+
+
+def test_position_keys_round_trip_as_the_app_writes_them():
+    # CurtainKeyHandler / RollerShadeKeyHandler: 1300 + position
+    assert c.position_function("CURTAIN", 45) == 1345
+    assert c.position_function("ROLLER_SHADE", 0) == 1300
+    assert [c.position_value(f) for f in (1310, 1330, 1350, 1370)] == [10, 30, 50, 70]
+    # BlindTiltKeyHandler: 1500 = 50, above it 1600 + 2*(100-u), below it 1700 + 2*u
+    assert c.position_function("BLIND_TILT", 50) == 1500
+    assert c.position_function("BLIND_TILT", 100) == 1600
+    assert c.position_function("BLIND_TILT", 75) == 1650
+    assert c.position_function("BLIND_TILT", 0) == 1700
+    assert c.position_function("BLIND_TILT", 20) == 1740
+    for profile in ("CURTAIN", "BLIND_TILT"):
+        for position in range(101):
+            assert c.position_value(c.position_function(profile, position)) == position
+    # Studio's stock tilt keys
+    assert [c.position_value(f) for f in (1610, 1630, 1650, 1670)] == [95, 85, 75, 65]
+    assert c.position_value(5) is None and c.position_value(60) is None and c.position_value(None) is None
+
+
+def test_candle_and_plain_bot_are_not_offered_but_installed_tiles_keep_their_type():
+    picker = {item["value"] for item in c.native_type_picker_options()}
+    assert "CANDLE" not in picker and "BOT" not in picker
+    assert {"BULB", "BOT_PRESS", "BOT_SWITCH", "SWITCH"} <= picker
+    from test_studio_actions import _stub_homeassistant
+    _stub_homeassistant()
+    physical = load(INTEGRATION / "physical_layout.py")
+    for name in ("CANDLE", "BOT"):
+        remote = {"device_type": name, "native_type": name, "remote_id": REMOTE_ID,
+                  "device_id": ADDRESS.replace(":", "")}
+        assert physical.native_appearance(remote)["native_type"] == name
+        draft = physical.draft_for(remote)
+        assert physical.validate(remote, draft)["native_type"] == name

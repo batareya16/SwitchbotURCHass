@@ -261,6 +261,11 @@ def native_appearance(remote: dict) -> dict:
     # An old cached Floor lamp label cannot override a different illustration read from the device.
     if device_code == 0x72 and preferred == "FLOOR_LAMP" and icon != c.ICON["floorlamp"]:
         preferred = "STRIP"
+    if (preferred in c.NATIVE_TYPES_NOT_OFFERED
+            and c.NATIVE_DEVTYPE.get(preferred) == device_code):
+        # A tile of a type no longer offered (Candle lamp, Button bot) keeps its own type, so its
+        # layout still matches it.
+        return {"native_type": preferred, "control_mode": mode, "icon_code": icon}
     match = next((item for item in candidates if item["value"] == preferred),
                  candidates[0] if candidates else None)
     return {"native_type": match["value"] if match else preferred,
@@ -455,6 +460,20 @@ def hid_draft_from_cloud(device_type: str, items: list[dict]) -> dict:
     return {"kind": "hid", "pages": [{"index": 0, "buttons": main}] + pages}
 
 
+def _is_number_template(template: str | None) -> bool:
+    name = str(template or "").upper()
+    return bool(c.NATIVE_PROFILE_LAYOUTS.get(c.NATIVE_PROFILE_ALIASES.get(name, name), {}).get("number"))
+
+
+def _with_number_range(remote: dict, draft: dict) -> dict:
+    """A number screen's draft carries its range: saved with the layout, else the app's."""
+    if draft.get("kind") == "native" and _is_number_template(draft.get("template")):
+        saved = draft.get("number_range") or (remote.get("custom_layout") or {}).get("number_range")
+        lower, upper, step = c.number_range(saved if isinstance(saved, dict) else None)
+        draft["number_range"] = {"min": lower, "max": upper, "step": step}
+    return draft
+
+
 def draft_for(remote: dict) -> dict:
     if remote.get("physical_layout"):
         draft = deepcopy(remote["physical_layout"])
@@ -473,6 +492,7 @@ def draft_for(remote: dict) -> dict:
             for page in draft["pages"]:
                 if page["index"]:
                     page.setdefault("title", titles.get(str(page["index"]), ""))
+            _with_number_range(remote, draft)
         elif draft.get("kind") == "ir":
             _restore_ir_menu_links(remote, draft["pages"])
             _mark_number_pads(str(remote.get("device_type", "")), draft["pages"])
@@ -512,7 +532,7 @@ def draft_for(remote: dict) -> dict:
                 identity = f"p{number}_k{key['index']}"
                 if identity in glyphs:
                     key["glyph"] = glyphs[identity]
-        return draft
+        return _with_number_range(remote, draft)
     pages = []
     for packet in source_packets(remote):
         c.rewrite_ir_page(packet, remote_index=packet[7], name="")
@@ -583,6 +603,13 @@ def validate(remote: dict, draft: dict) -> dict:
         icon = appearance["icon_code"] if same_type else native_type["icon_code"]
         result["icon_name"] = next((name for name, value in c.ICON.items() if value == icon),
                                    native_type["icon_name"])
+        if _is_number_template(template):
+            lower, upper, step = c.number_range(result.get("number_range") or None)
+            result["number_range"] = {"min": lower, "max": upper, "step": step}
+        else:
+            result.pop("number_range", None)
+    elif "number_range" in result:
+        raise ValueError("Only a Thermostat remote has a number range")
     pages = result.get("pages")
     if not isinstance(pages, list) or not 1 <= len(pages) <= 5:
         raise ValueError("Use Main and up to four pages A–D")
@@ -881,6 +908,7 @@ def native_layout(draft: dict) -> dict:
             elif "glyph" in key:
                 glyphs[f"p{number}_k{key['index']}"] = key["glyph"]
     return {"layout_version": 2, "template": draft.get("template", "FAN"),
+            **({"number_range": dict(draft["number_range"])} if draft.get("number_range") else {}),
             "glyphs": glyphs, "icon_only": icon_only,
             "native_type": draft.get("native_type", draft.get("template", "FAN")),
             "control_mode": int(draft.get("control_mode", 0)),

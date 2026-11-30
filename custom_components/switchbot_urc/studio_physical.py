@@ -576,6 +576,7 @@ async def ws_physical_apply(hass, connection, msg):
                     glyphs=layout["glyphs"],
                     icon_only=layout["icon_only"],
                     comm_key=number_key,
+                    number_range=layout.get("number_range"),
                 )
                 stages = [(name, packet, frozenset({1})) for name, packet in bind]
                 if not recovering_native:

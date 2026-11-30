@@ -365,8 +365,10 @@ def _register_binding_dispatcher(hass: HomeAssistant) -> None:
                     "button_page": event_data.get("button_page"),
                     "button_index": event_data.get("button_index"),
                     "button_function": event_data.get("button_function"),
-                    # The number a number screen (TRV) sent, for example 21.0.
-                    "value": event_data.get("value"),
+                    # The number a number screen (TRV) sent, for example 21.0, or the position a
+                    # curtain, roller shade or tilt-blind key moves to (0-100, as SwitchBot counts).
+                    "value": event_data.get("value") if event_data.get("value") is not None
+                    else commands.position_value(event_data.get("button_function")),
                     "event_data": dict(event_data),
                 },
                 context=event.context,

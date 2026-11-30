@@ -1783,3 +1783,44 @@ test('typing in an action keeps its editor: same value back, same element after 
   context.customElements.get = () => undefined;
   delete context.document;
 });
+
+test('a Thermostat range edit shows on the Number button and counts as a layout change', () => {
+  const instance = panel();
+  instance._physical = {kind: 'native', template: 'TRV', number_range: {min: 5, max: 35, step: 1},
+    pages: [{index: 0, buttons: [{index: 4, transport: 'native', function: 5}]}]};
+  instance._physicalBaseline = structuredClone(instance._physical);
+  instance._identityMigrations = () => [];
+  instance._identityRemovals = () => [];
+  const html = instance._renderNumberRange();
+  assert.match(html, /data-number-range="min"[^>]*value="5"/);
+  assert.match(html, /data-number-range="step"/);
+  assert.equal(instance._physicalChanges(), 0);
+  instance._physical.number_range.max = 28;
+  assert.equal(instance._physicalChanges(), 1);
+  instance._physical = {kind: 'native', template: 'STRIP', pages: []};
+  assert.equal(instance._renderNumberRange(), '');
+});
+
+test('a curtain A–D key is set by its position and explains {{ value }}', () => {
+  const instance = panel();
+  const key = {index: 0, transport: 'native', function: 1310};
+  instance._physical = {kind: 'native', template: 'CURTAIN', pages: [{index: 0, buttons: [key]}]};
+  instance._physicalBaseline = structuredClone(instance._physical);
+  instance._layoutProfile = () => ({main_positions: [0, 1, 2, 3, 4, 5], main_keys: []});
+  instance._renderGlyphPicker = () => '';
+  instance._pageControl = () => '';
+  const button = {button_id: 'p0_k0', button_page: 0, button_index: 0, button_function: 1310, label: 'A', actions: []};
+  instance._draftKey = () => ({page: instance._physical.pages[0], key});
+  const html = instance._renderKeyEditor(button);
+  assert.match(html, /data-position-key value="10"/);
+  assert.match(html, /0 is open, 100 closed/);
+  instance._status = () => ['none', 'No action'];
+  instance._canTest = () => false;
+  instance._renderKeyEditor = () => '';
+  const editor = instance._editor(button, {remote_id: 'c', pages: [], reachability: {level: 'full'}});
+  assert.match(editor, /moves to position 10/);
+  assert.match(editor, /\{\{ 100 - value \}\}/);
+  // and the function the app writes for a chosen position
+  assert.equal(context.positionFunction('CURTAIN', 45), 1345);
+  assert.equal(context.positionFunction('BLIND_TILT', 75), 1650);
+});
