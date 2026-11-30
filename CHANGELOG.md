@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.54.9
+
+- Scenes now have the same action editor as buttons: **⤢ Expand** opens it large, with a **Visual** and a **YAML** view. Before, a scene's actions could only be edited in the small editor or as JSON.
+- The Bridge add-on is unchanged in this release (0.53.10 is the latest).
+
 ## 0.54.8
 
 - The position of a tilt blind's A–D key is explained in words under **Moves to position**, with what the remote writes on the key: 93, for example, is "slats tilted up, almost closed: 14% open; the remote shows ↑ 14%". SwitchBot counts 0 as closed down, 50 as open and 100 as closed up, while the remote labels a key with its arrow and how far the slats are open, which made the two look reversed. Curtain and roller-shade keys say how open they are too.

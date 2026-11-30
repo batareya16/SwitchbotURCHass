@@ -64,6 +64,16 @@ test('scene editor uses the remote face, firmware icon choices and custom action
   assert.match(markup, /data-remote="scene:4"/);
   assert.match(markup, /scene-18.png/);
   assert.match(markup, /id="visualActionEditor"/);
+  // Scenes use the same action editor as buttons: Expand, then Visual or YAML.
+  assert.match(markup, /id="expandActions"/);
+  instance._actionsExpanded = true;
+  instance._actionsView = 'yaml';
+  const expanded = instance._renderScenes();
+  assert.match(expanded, /class="action-box expanded"/);
+  assert.match(expanded, /id="yamlActionEditor"/);
+  assert.match(expanded, /Home Assistant actions · Movie/);
+  instance._actionsExpanded = false;
+  instance._actionsView = undefined;
   instance._scenePanel.appearance = true;
   const appearance = instance._renderScenes();
   assert.match(appearance, /data-scene-icon="18"/);

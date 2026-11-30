@@ -2150,6 +2150,7 @@ class SwitchBotUrcPanel extends HTMLElement {
     this._wireAddRemote();
     if (this._scenePanel) {
       this._mountActionSelector();
+      this._wireActionBox();
       if (this._add) { this._ensureCatalog(); this._ensureSources(); }
       return;
     }
@@ -2908,9 +2909,7 @@ class SwitchBotUrcPanel extends HTMLElement {
       <div class="field" role="group" aria-label="Background"><span class="field-label">Background</span>${this._sceneColorGrid(draft.color, "data-scene-color")}</div></div>` : "";
     const actions = draft ? `<div class="editor-head"><h2>${escapeHtml(draft.name || "New scene")}</h2>
       ${draft.index != null ? '<button class="secondary compact" id="testScene">Test saved actions</button>' : ""}</div>
-      <div class="action-box"><div class="action-title"><b>Home Assistant actions</b><span id="actionSummary">${this._actionSummary()}</span></div>
-      <div id="visualActionEditor"></div><div id="selectOptionWarning" class="small" role="status"></div>
-      <details><summary>Advanced JSON fallback</summary><textarea id="actionsJson" spellcheck="false">${escapeHtml(this._actionJsonDraft ?? JSON.stringify(this._draftActions, null, 2))}</textarea></details></div>` : "";
+      ${this._renderActionBox({ label: draft.name || "New scene" })}` : "";
     return `<div class="workspace scene-workspace">
       <section class="remote-stage">${this._renderScreenOrderBar()}<div class="device-wrap">${sceneFace}</div></section>
       <aside class="editor">
