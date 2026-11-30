@@ -186,6 +186,14 @@ async def restore_managed_after_sync(
         if present.get(signature, 0):
             present[signature] -= 1
             continue
+        if device_type in commands.NATIVE_DEVTYPE:
+            # A native tile written with an earlier type byte for its type (the vacuums before
+            # 0.54.4) is still that tile: found by its address, it is not written a second time.
+            older = next((key for key, count in present.items()
+                          if count and key[0] == expected and key[2] == expected_control), None)
+            if older is not None:
+                present[older] -= 1
+                continue
         index = len(entries)
         commands.require_remote_slot(index)
         if device_type in commands.NATIVE_DEVTYPE:

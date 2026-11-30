@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.54.4
+
+- Hovering a key on the remote, or reaching it with the keyboard, now outlines it in violet too, like the selected key. It was still light blue, the colour of **Quick bind**.
+- Fix the robot vacuum types K20, K20 Pro and S1 Mini Pro. Studio wrote them with type bytes (0x13, 0x0E, 0x08) that the remote's firmware treats as IR remotes: such a tile opened an IR screen with a wrong picture and its presses went out as IR, never to the Bridge. They now use the bytes the SwitchBot app writes (0x7A, 0x7D) and share the Robot vacuum card. A vacuum tile written before stays as it was until **Write again** writes it with the right type; an IR sync does not add a second one meanwhile.
+- Lock 2, Lock Ultra 2, Lock Pro WiFi, the Vision deadbolts, Fan 3, Fan Pro, Candle Lamp, Ceiling Light 2 and the newer strip, neon and RGBIC lights now use the one-byte type the app writes for them. Studio had their four-byte codes, which the remote refuses; each now writes like the card it shares (Door lock, Fan, Candle lamp, Ceiling light, Light strip).
+- Pair with **SwitchBot URC Bridge 0.53.10**, which no longer logs an error with a traceback when Home Assistant asks it to pause.
+
 ## 0.54.3
 
 - The Thermostat card's Temperature badge sits as a strip across the bottom of the card, so it fits whole and the card keeps the height of the others.

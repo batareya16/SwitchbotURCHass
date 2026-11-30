@@ -222,28 +222,41 @@ NATIVE_DEVTYPE = {
     "CURTAIN": 0x63, "CURTAIN_3": 0x7B, "BLIND_TILT": 0x78,
     "CEILING": 0x71, "CEILING_PRO": 0x6E, "BULB": 0x75,
     "LIGHT": 0x72, "STRIP": 0x72,
-    "FLOOR_LAMP": 0x0010D0B0, "RGBICWW_LIGHT_BARS": 0x0011BEF8,
-    "STRIP_3": 0x0010D0B1, "NEON_LIGHT": 0x0010D0B2,
-    "RGBICWW_STRIP_LIGHT": 0x0010D0B3, "RGBICWW_FLOOR_LAMP": 0x0010D0B4,
-    "RGBIC_NEON_WIRE_ROPE_LIGHT": 0x0010D0B5,
-    "RGBIC_NEON_ROPE_LIGHT": 0x0010D0B6,
-    "RGBIC_PERMANENT_OUTDOOR_LIGHT": 0x0010D0B7,
-    "CEILING_LIGHT_2": 0x0011BB10, "CANDLE": 0x001122B8, "CANDLE_LAMP": 0x001122B8,
-    "VACUUM_S1_MINI": 0x7D, "VACUUM_S1_MINI_PRO": 0x08,
-    "VACUUM_K20": 0x13, "VACUUM_K20_PRO": 0x0E,
-    "BOT": 0x48, "FAN": 0x7E, "FAN_2": 0x7E, "FAN_3": 0x00110760,
-    "FAN_PRO": 0x0011B340, "ROLLER_SHADE": 0x2C,
+    # FLOOR_LAMP keeps its four-byte code: Studio writes a floor lamp as STRIP with the floor
+    # lamp icon (native_type_metadata), and physical_layout recognises the old code by it.
+    "FLOOR_LAMP": 0x0010D0B0,
+    # The app's getDeviceTypeCmd writes these newer lights as WoStrip ("r"); their four-byte
+    # getBytesWithCode values are refused by the V48 firmware.
+    "RGBICWW_LIGHT_BARS": 0x72,
+    "STRIP_3": 0x72, "NEON_LIGHT": 0x72,
+    "RGBICWW_STRIP_LIGHT": 0x72, "RGBICWW_FLOOR_LAMP": 0x72,
+    "RGBIC_NEON_WIRE_ROPE_LIGHT": 0x72,
+    "RGBIC_NEON_ROPE_LIGHT": 0x72,
+    "RGBIC_PERMANENT_OUTDOOR_LIGHT": 0x72,
+    # getDeviceTypeCmd: Ceiling Light 2 as "n", Candle Lamp as "u".
+    "CEILING_LIGHT_2": 0x6E, "CANDLE": 0x75, "CANDLE_LAMP": 0x75,
+    # getDeviceTypeCmd: S1 Mini / Mini Pro [125], K20 / K20 Pro / K11+ / S20 "z". The bytes used
+    # before (0x08, 0x13, 0x0E) are IR types in the V48 router (0x2002535c): their tiles opened
+    # an IR window and sent presses as IR.
+    "VACUUM_S1_MINI": 0x7D, "VACUUM_S1_MINI_PRO": 0x7D,
+    "VACUUM_K20": 0x7A, "VACUUM_K20_PRO": 0x7A,
+    "BOT": 0x48, "FAN": 0x7E, "FAN_2": 0x7E,
+    "FAN_3": 0x7E, "FAN_PRO": 0x7E,           # getDeviceTypeCmd [126]
+    "ROLLER_SHADE": 0x2C,
     "AIR_PURIFIER_US": 0x2A, "AIR_PURIFIER_JP": 0x2B,
     "AIR_PURIFIER_US_PRO": 0x37, "AIR_PURIFIER_JP_PRO": 0x38,
     "HUMIDIFIER": 0x23, "HUMIDIFIER_2": 0x23,
     "LOCK": 0x6F, "LOCK_LITE": 0x2D, "LOCK_PRO": 0x24,
-    "LOCK_PRO_WIFI": 0x0010FF90, "LOCK_2": 0x0010A5B8,
-    "LOCK_ULTRA_2": 0x00119FB8, "VISION_DEADBOLT": 0x00116908,
-    "VISION_DEADBOLT_PRO": 0x00116909,
+    # getDeviceTypeCmd [36] for Lock 2, Lock Ultra 2, Lock Pro WiFi and the Vision deadbolts.
+    "LOCK_PRO_WIFI": 0x24, "LOCK_2": 0x24,
+    "LOCK_ULTRA_2": 0x24, "VISION_DEADBOLT": 0x24,
+    "VISION_DEADBOLT_PRO": 0x24,
     "SWITCH": 0x3C, "SWITCH_1PM": 0x3C, "SWITCH_1PLUS": 0x3B,
     # TRV: getDeviceTypeCmd writes [244] for the remote (the four-byte 0x00113640 is
     # getBytesWithCode, which the V48 firmware refuses). 0xF4 is the only type the DSP router
     # opens as the number screen (view type 3).
+    # GARAGE_DOOR: the app writes [60] (0x3C), whose V48 artwork is the switch; 0x3E opens the
+    # same window (dev_BOT) with the firmware's garage picture (DEVICE_ARTWORK 0x2E).
     "PLUG_EU": 0x3F, "GARAGE_DOOR": 0x3E, "TRV": 0xF4,
 }
 

@@ -132,3 +132,48 @@ def test_new_key_ids_start_above_the_old_bridge_key_id():
     nk = load(INTEGRATION / "number_keys.py")
     assert nk.new_key([])[0] == 0x80
     assert nk.new_key([{"number_key_id": 0x80, "number_key": "00" * 16}])[0] == 0x81
+
+
+def _table(*rows):
+    body = bytes([len(rows)]) + b"".join(
+        bytes([slot, kind, control]) + c.id_to_bytes(address) for slot, kind, control, address in rows)
+    return b"\x01\x00\x00\x00" + len(body).to_bytes(2, "big") + b"\x00\x00" + body
+
+
+def test_types_follow_the_app_and_old_vacuum_bytes_are_gone():
+    # getDeviceTypeCmd in the app bundle; 0x08 / 0x13 / 0x0E open IR windows on V48.
+    for name in ("LOCK_2", "LOCK_ULTRA_2", "LOCK_PRO_WIFI", "VISION_DEADBOLT", "VISION_DEADBOLT_PRO"):
+        assert c.NATIVE_DEVTYPE[name] == 0x24, name
+    for name in ("FAN_3", "FAN_PRO"):
+        assert c.NATIVE_DEVTYPE[name] == 0x7E, name
+    for name in ("STRIP_3", "NEON_LIGHT", "RGBICWW_LIGHT_BARS", "RGBICWW_STRIP_LIGHT",
+                 "RGBICWW_FLOOR_LAMP", "RGBIC_NEON_WIRE_ROPE_LIGHT", "RGBIC_NEON_ROPE_LIGHT",
+                 "RGBIC_PERMANENT_OUTDOOR_LIGHT"):
+        assert c.NATIVE_DEVTYPE[name] == 0x72, name
+    assert c.NATIVE_DEVTYPE["CANDLE"] == 0x75 and c.NATIVE_DEVTYPE["CEILING_LIGHT_2"] == 0x6E
+    assert c.NATIVE_DEVTYPE["VACUUM_K20"] == c.NATIVE_DEVTYPE["VACUUM_K20_PRO"] == 0x7A
+    assert c.NATIVE_DEVTYPE["VACUUM_S1_MINI_PRO"] == 0x7D
+    assert c.NATIVE_DEVTYPE["GARAGE_DOOR"] == 0x3E       # the firmware's garage picture
+    picker = {item["value"] for item in c.native_type_picker_options()}
+    assert not {"VACUUM_K20", "VACUUM_K20_PRO", "VACUUM_S1_MINI_PRO"} & picker   # one vacuum card
+
+
+def test_a_vacuum_written_with_its_old_byte_is_not_written_again_after_an_ir_sync():
+    import asyncio
+    from test_studio_actions import _stub_homeassistant
+    _stub_homeassistant()                                 # install.py reaches bleak and HA
+    install = load(INTEGRATION / "install.py")
+    sent = []
+
+    class Client:
+        async def query(self, _subcommand):
+            return _table((0, 0x13, 0, ADDRESS))          # K20 tile from before, type 0x13
+
+        async def send_command_sequence(self, commands, **_kwargs):
+            sent.append(commands)
+            return [b"\x01"] * len(commands)
+
+    remotes = [{"device_type": "VACUUM_K20", "device_id": ADDRESS.replace(":", ""),
+                "remote_id": REMOTE_ID, "index": 0}]
+    asyncio.run(install.restore_managed_after_sync(Client(), remotes=remotes, targets=[]))
+    assert sent == []

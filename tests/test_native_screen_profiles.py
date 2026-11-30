@@ -354,7 +354,8 @@ def test_catalog_variant_uses_same_wire_fields_on_create_and_edit():
     for name, wire_fields in (
         ("BOT_PRESS", bytes.fromhex("48000100")),
         ("CURTAIN_RIGHT", bytes.fromhex("63000500")),
-        ("VACUUM_K20", bytes.fromhex("13000000")),
+        # The app writes K20 as "z" (0x7A); 0x13 is an IR type in the V48 router.
+        ("VACUUM_K20", bytes.fromhex("7a000000")),
         ("FLOOR_LAMP", bytes.fromhex("72000003")),
     ):
         selected = c.native_type_metadata(name)
@@ -451,9 +452,13 @@ def test_picker_omits_extended_device_types_and_local_builder_rejects_them():
     options = {item["value"]: item for item in c.native_type_picker_options()}
     assert options["FLOOR_LAMP"]["artwork_id"] == 0x15
     assert all(c.NATIVE_DEVTYPE[item["device_type"]] <= 0xFF for item in options.values())
-    assert "RGBICWW_FLOOR_LAMP" not in options
+    assert "RGBICWW_FLOOR_LAMP" not in options          # one card: the light strip
+    # Newer lights are written with the byte the app writes for them (getDeviceTypeCmd "r").
+    strip_3, *_ = c.build_native_pages(device_type_name="STRIP_3", remote_index=1,
+                                       name="Test", device_id="AA:BB:CC:DD:EE:FF")
+    assert strip_3[8] == 0x72
     with pytest.raises(ValueError, match="one-byte native device type"):
-        c.build_native_pages(device_type_name="STRIP_3", remote_index=1,
+        c.build_native_pages(device_type_name="FLOOR_LAMP", remote_index=1,
                              name="Test", device_id="AA:BB:CC:DD:EE:FF")
 
 
