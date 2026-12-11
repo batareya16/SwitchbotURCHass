@@ -431,6 +431,7 @@
       "ir_transport_error": "IR installation failed at the BLE transport layer. Check the Home Assistant log.",
       "ir_cloud_download_failed": "The SwitchBot cloud did not return a usable IR code bank, or saving the new cloud record failed. Check the log and account region.",
       "inventory_refresh_failed": "Could not read the current remote list from the Universal Remote.",
+      "entry_not_loaded": "This Universal Remote is not running in Home Assistant yet, so its remote list cannot be read. Usually Bluetooth has not seen it since Home Assistant started: wake the remote (press a button), keep it in range of a Bluetooth adapter or proxy, and wait for the integration to load. Cloud sign-in is saved and its communication key is refreshed meanwhile.",
       "remote_required": "Select a remote for this action.",
       "rename_failed": "The Universal Remote rejected the rename command.",
       "delete_failed": "The Universal Remote rejected the delete command.",

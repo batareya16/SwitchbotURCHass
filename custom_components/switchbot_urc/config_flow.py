@@ -57,6 +57,18 @@ from .ir_catalog import REMOTE_TYPES, app_remote_type, brands as catalog_brands,
 _LOGGER = logging.getLogger(__name__)
 
 
+class EntryNotLoadedError(RuntimeError):
+    """The entry is not running, so there is no Bluetooth client to read the remote with.
+
+    Setup stops before the client exists when Home Assistant's Bluetooth has not seen the remote
+    (ConfigEntryNotReady, retried in the background) or setup failed outright.
+    """
+
+    def __init__(self, state: Any) -> None:
+        self.state = getattr(state, "value", state)
+        super().__init__(f"integration entry is not loaded (state: {self.state})")
+
+
 def _searchable_select(choices: list[str] | dict[str, str]) -> selector.SelectSelector:
     """A dropdown that can be typed into instead of only scrolled.
 
@@ -366,7 +378,7 @@ class UrcOptionsFlow(OptionsFlow):
     async def _refresh_remote_inventory(self) -> None:
         client = self._client()
         if client is None:
-            raise RuntimeError("not connected")
+            raise EntryNotLoadedError(self._entry.state)
         raw = await client.query(0x07)
         if not raw:
             raise RuntimeError("device table timeout")
@@ -899,6 +911,9 @@ class UrcOptionsFlow(OptionsFlow):
             await self._refresh_remote_inventory()
         except UrcResponseDecodeError:
             errors["base"] = "communication_key_invalid"
+        except EntryNotLoadedError as err:
+            _LOGGER.warning("remote list unavailable: %s", err)
+            errors["base"] = "entry_not_loaded"
         except Exception:  # noqa: BLE001
             _LOGGER.exception("could not refresh the remote inventory")
             errors["base"] = "inventory_refresh_failed"
@@ -949,6 +964,9 @@ class UrcOptionsFlow(OptionsFlow):
             await self._refresh_remote_inventory()
         except UrcResponseDecodeError:
             errors["base"] = "communication_key_invalid"
+        except EntryNotLoadedError as err:
+            _LOGGER.warning("remote list unavailable: %s", err)
+            errors["base"] = "entry_not_loaded"
         except TimeoutError:
             _LOGGER.warning(
                 "could not refresh inventory: WoRWS handshake timed out after retries"
@@ -1537,6 +1555,19 @@ class UrcOptionsFlow(OptionsFlow):
             )
         data = dict(self._entry.data)
         data["cloud"] = candidate
+        # The account is the key's source of truth: take the current one now, so an entry that
+        # could not start with a stale key comes up without copying it by hand. No reload: a setup
+        # that is retrying reads entry.data again, and a running client refetches the key itself
+        # when its handshake fails.
+        try:
+            credentials = parse_communication_credentials(await cloud.get_communication_key())
+        except Exception as err:  # noqa: BLE001 - the remote list still works with the old key
+            _LOGGER.warning("could not fetch the WoRWS communication key: %s", err)
+            credentials = None
+        if credentials is not None:
+            key, key_id = credentials
+            data[CONF_KEY] = key.hex()
+            data[CONF_KEY_ID] = f"{key_id:02X}"
         self.hass.config_entries.async_update_entry(self._entry, data=data)
         return await self.async_step_remote_manager()
 

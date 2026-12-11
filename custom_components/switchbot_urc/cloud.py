@@ -62,6 +62,23 @@ def parse_communication_credentials(payload: Any) -> tuple[bytes, int] | None:
     return key, key_id
 
 
+def describe_shape(value: Any) -> str:
+    """A cloud answer's structure for a log line: key names and list lengths, no values."""
+    if isinstance(value, dict):
+        parts = []
+        for name, item in sorted(value.items()):
+            if isinstance(item, dict):
+                parts.append(f"{name}:{{{','.join(sorted(item))}}}")
+            elif isinstance(item, list):
+                parts.append(f"{name}:list[{len(item)}]")
+            else:
+                parts.append(f"{name}:{'empty' if item in (None, '') else type(item).__name__}")
+        return "{" + ", ".join(parts) + "}"
+    if isinstance(value, list):
+        return f"list[{len(value)}]"
+    return "empty" if value in (None, "") else type(value).__name__
+
+
 def firmware_package_version(value: Any) -> int | None:
     """The version of the remote's firmware package in a firmware answer, if it has one.
 
@@ -483,15 +500,57 @@ class SwitchBotCloudClient:
         return await self.post("/wonder/deviceInfo/v1/WoRWS/getButtonData", body)
 
     async def get_communication_key(self) -> Any:
-        """Fetch the current rotating BLE communication key used by the WoRWS."""
-        return await self.post(
-            "/wonder/keys/v1/communicate",
-            {
-                "groupID": self.settings["group_id"],
-                "keyType": "user",
-                "device_mac": self.settings["urc_device_id"],
-            },
+        """Fetch the current rotating BLE communication key used by the WoRWS.
+
+        App 10.5 has two ways to ask: the single ``/wonder/keys/v1/communicate`` (what
+        pySwitchbot uses too) and the batch ``/wonder/keys/v1/listCommunicate`` its
+        DeviceEncryptManager.preloadUserKeys uses, ``{"devices": [MAC]}`` ->
+        ``{"keyList": [{"deviceID", "communicateKey": {key, keyId, ...}}]}``. A remote added
+        to an account later was seen answering the first with no key (issue #3,
+        sblibs/pySwitchbot#633), so the batch one is asked when the first gives nothing usable.
+        The answer is returned in the single request's shape.
+        """
+        mac = str(self.settings["urc_device_id"]).replace(":", "").upper()
+        answers: list[str] = []
+        try:
+            single = await self.post(
+                "/wonder/keys/v1/communicate",
+                {
+                    "groupID": self.settings["group_id"],
+                    "keyType": "user",
+                    "device_mac": mac,
+                },
+            )
+        except CloudError as err:
+            single = None
+            answers.append(f"communicate: {err}")
+        else:
+            if parse_communication_credentials(single) is not None:
+                return single
+            answers.append(f"communicate: {describe_shape(single)}")
+        try:
+            listed = await self.post("/wonder/keys/v1/listCommunicate", {"devices": [mac]})
+        except CloudError as err:
+            answers.append(f"listCommunicate: {err}")
+        else:
+            items = listed.get("keyList") if isinstance(listed, dict) else listed
+            for item in items if isinstance(items, list) else []:
+                if not isinstance(item, dict):
+                    continue
+                device = str(item.get("deviceID") or item.get("deviceId") or "")
+                if device.replace(":", "").upper() not in ("", mac):
+                    continue
+                record = item.get("communicateKey") or item.get("communicationKey")
+                if parse_communication_credentials(record) is not None:
+                    _LOGGER.info("SwitchBot communication key for %s came from listCommunicate", mac)
+                    return {"communicationKey": record}
+            answers.append(f"listCommunicate: {describe_shape(listed)}")
+        # Shapes only, never values: the answer may hold a key for another device.
+        _LOGGER.warning(
+            "SwitchBot cloud returned no communication key for %s in home %s; answers: %s",
+            mac, self.settings.get("group_id", ""), "; ".join(answers),
         )
+        return single
 
     async def get_ir_remotes(
         self, remote_ids: list[str], remote_type: str = "hub"

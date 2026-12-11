@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.54.10
+
+- Fix a Universal Remote whose communication key the SwitchBot account would not hand out (issue #3: a second remote added to the same home). When the app's single key request answers with no key, the integration now asks the way SwitchBot app 10.5 preloads keys, `/wonder/keys/v1/listCommunicate`, and takes only the key listed for this remote. If neither gives a key, the log says what each answer held (field names only, never key values).
+- Signing in to the SwitchBot cloud account from the integration's options now also fetches the remote's current communication key and saves it, so an entry that could not start with an old key picks up the new one on its next retry.
+- The remote manager now says when the integration is not running for this remote yet (usually Bluetooth has not seen it since Home Assistant started) instead of "Could not read the current remote list from the Universal Remote".
+- The Bridge add-on is unchanged in this release (0.53.10 is the latest).
+
 ## 0.54.9
 
 - Scenes now have the same action editor as buttons: **⤢ Expand** opens it large, with a **Visual** and a **YAML** view. Before, a scene's actions could only be edited in the small editor or as JSON.
